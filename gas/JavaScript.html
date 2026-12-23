@@ -4418,7 +4418,7 @@
           actions += '<button class="btn-small btn-reset-whatsapp" title="Reset PIN baru dan siapkan pesan WhatsApp" aria-label="Reset PIN dan siapkan WhatsApp untuk ' + escapeAttr(username) + '" onclick="resetPinAndWhatsApp(' + usernameArg + ')">📨</button>';
         }
         actions += '<button class="btn-small btn-verify-account" title="Kirim WhatsApp verifikasi akun" onclick="verifyResidentAccount(' + usernameArg + ')">📱</button>';
-        actions += '<button class="btn-small btn-danger" title="Hapus warga" onclick="hapusWarga(' + usernameArg + ')">🗑️</button>';
+        if (currentUser.isSuperAdmin || !w.IsAdmin) actions += '<button class="btn-small btn-danger" title="Hapus warga" onclick="hapusWarga(' + usernameArg + ')">🗑️</button>';
         if (currentUser.isSuperAdmin) actions += '<button class="btn-small btn-admin-toggle" title="' + (w.IsAdmin ? 'Nonaktifkan Admin' : 'Aktifkan Admin') + '" onclick="toggleAdminStatus(' + usernameArg + ')">' + buildCrownIcon(!!w.IsAdmin) + '</button>';
       } else {
         actions = '<span class="account-only-note" title="Akun ini dikelola melalui Kelola Admin">Kelola Admin</span>';
@@ -4816,7 +4816,7 @@
   // v18: label manusiawi untuk kode aksi di AuditLog.
   const MANAGEMENT_ACTION_LABELS = {
     UPDATE_WARGA: 'Ubah data warga', DELETE_WARGA: 'Hapus warga', ACTIVATE_ADMIN: 'Jadikan admin', DEACTIVATE_ADMIN: 'Cabut admin',
-    RESET_PIN: 'Reset PIN', REQUEST_RESET_PIN: 'Minta reset PIN', PROCESS_RESET_PIN: 'Proses reset PIN',
+    RESET_PIN: 'Reset PIN', REQUEST_RESET_PIN: 'Minta reset PIN', PROCESS_RESET_PIN: 'Proses reset PIN', CHANGE_OWN_PIN: 'Ganti PIN sendiri', CHANGE_OWN_PIN_FAILED: 'Gagal ganti PIN',
     SUBMIT_ASPIRASI: 'Aspirasi masuk', UPDATE_TINDAK_LANJUT: 'Tindak lanjut aspirasi', UPDATE_KEPUASAN: 'Ubah kepuasan',
     SUBMIT_AGENDA_PROPOSAL: 'Usulan agenda masuk', APPROVE_AGENDA_PROPOSAL: 'Setujui usulan agenda', REJECT_AGENDA_PROPOSAL: 'Tolak usulan agenda',
     CREATE_TOWER_AGENDA: 'Buat agenda', UPDATE_TOWER_AGENDA: 'Ubah agenda', ARCHIVE_TOWER_AGENDA: 'Arsipkan agenda', RESTORE_TOWER_AGENDA: 'Pulihkan agenda',

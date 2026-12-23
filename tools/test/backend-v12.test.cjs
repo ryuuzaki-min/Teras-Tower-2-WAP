@@ -1096,6 +1096,47 @@ test('v24 setup Super Admin tidak menghapus Script Properties lain', function ()
   assert.strictEqual(e.ctx.loginWithPin({ username: 'boss', pin: '481926' }).user.isSuperAdmin, true);
 });
 
+test('v24 pengaman: sesi Admin lama tidak berlaku, sesi warga lama tetap', function () {
+  const e = env({ warga: [['budi', '481926', 'Budi', '0812', 'Penyewa', '', '', 'user', 'true']], admins: [['admin1', '481926', 'A']] });
+  const cache = e.ctx.CacheService.getScriptCache();
+  ['admin1', 'budi'].forEach(function (u) {
+    const t = login(e, u);
+    e.ctx.requireSession_(t);
+    const old = JSON.parse(cache.get('session:' + t)); old.schemaVersion = 'TT2-auth-hardening-v1';
+    cache.put('session:' + t, JSON.stringify(old), 600);
+    if (u === 'budi') e.ctx.requireSession_(t);
+    else assert.throws(function () { e.ctx.requireSession_(t); }, /Sesi lama tidak lagi berlaku/);
+  });
+});
+
+test('v24 pengaman: Admin tidak bisa menghapus akun Admin; akun kembar tidak bisa dibuat', function () {
+  const w = function (u) { return [u, '481926', u, '0812', 'Penyewa', '', '', 'user', 'true']; };
+  const e = env({ warga: [w('budi'), w('admin2')], admins: [['admin1', '481926', 'A'], ['admin2', '481926', 'B']] });
+  e.props.SUPER_ADMIN_USERNAME = 'boss'; e.props.SUPER_ADMIN_PIN_HASH = e.ctx.makePinHash_('481926');
+  const ta = login(e, 'admin1'), ts = login(e, 'boss');
+  assert.strictEqual(e.ctx.deleteWarga({ sessionToken: ta, username: 'Admin2' }).success, false);
+  assert.ok(wargaRow(e, 'admin2'));
+  assert.strictEqual(e.ctx.addAdmin({ sessionToken: ts, username: 'budi', pin: '730518' }).success, false);
+  assert.strictEqual(e.ctx.addAdmin({ sessionToken: ts, username: 'baru1', pin: '730518' }).success, true);
+  assert.strictEqual(e.ctx.deleteWarga({ sessionToken: ta, username: 'budi' }).success, true);
+  assert.strictEqual(e.ctx.deleteWarga({ sessionToken: ts, username: 'admin2' }).success, true);
+});
+
+test('v24 pengaman: pemeriksaan harian menemukan akun kembar dan Admin baru, tanpa mengulang', function () {
+  const e = env({ warga: [['admin1', '730518', 'X', '', '', '', '', 'user', 'true']], admins: [['admin1', '481926', 'A'], ['admin2', '481926', 'B']] });
+  e.props.SUPER_ADMIN_USERNAME = 'boss';
+  let r = e.ctx.jalankanPembersihanAkunHarian().akunAdmin;
+  assert.strictEqual(r.length, 1); assert.ok(/^admin1: PIN/.test(r[0]));
+  const jumlah = function () { return e.sheets.ErrorLog.data.filter(function (row) { return row.join(' ').indexOf('Pemeriksaan akun Admin') >= 0; }).length; };
+  assert.strictEqual(jumlah(), 1);
+  e.ctx.jalankanPembersihanAkunHarian(); assert.strictEqual(jumlah(), 1, 'tidak diulang');
+  e.sheets.Admins.data.push(['penyusup', '481926', '']);
+  r = e.ctx.jalankanPembersihanAkunHarian().akunAdmin;
+  assert.ok(r.some(function (x) { return /^penyusup: Admin baru/.test(x); }));
+  assert.strictEqual(jumlah(), 2);
+  assert.ok(!/481926|730518/.test(JSON.stringify(e.sheets.ErrorLog.data)), 'PIN tidak bocor ke log');
+});
+
 test('v20 A12: kejadian agenda mingguan dan bulanan (tanggal 31 dilewati di bulan pendek)', function () {
   const e = env({});
   const occ = function (row, a, b) { return e.ctx.agendaOccurrences_(row, a, b).join(','); };

@@ -391,6 +391,10 @@ Jalankan `aktifkanOtomatisasiTT2` tidak perlu; FAQ baru masuk lewat pemicu haria
   Admin yang selama ini masuk memakai PIN `WargaBaru` yang berbeda perlu PIN baru dari Super Admin.
 - Ganti PIN sendiri di Profil Saya (`changeMyPin`) untuk warga, Admin, dan Super Admin. Semua sesi lama dicabut.
 - PIN akun Admin hanya bisa direset Super Admin.
+- Akun Admin hanya bisa dihapus Super Admin, dan Admin baru dari akun warga diangkat lewat Kelola Warga (bukan Kelola Admin).
+- Semua Admin dan Super Admin harus masuk ulang satu kali. Untuk mengulanginya kelak, ubah nilai `ADMIN_SESSION_SCHEMA`.
+- Pemeriksaan harian akun Admin (`checkAdminAccounts_`): akun kembar, PIN berbeda, dan Admin baru dilaporkan ke Log Sistem dan HP Super Admin.
+- Arsipkan deployment GAS lama. Setiap deployment aktif tetap menjalankan kode versinya sendiri di atas data yang sama.
 - Percobaan login dihitung sebelum PIN diperiksa, sehingga permintaan serentak tidak melewati batas 5 kali.
 - PIN berurutan/berulang ditolak. Pemilik PIN lama yang lemah tetap bisa masuk dan diajak menggantinya.
 - `setupSuperAdminCredentials_` tidak lagi menghapus Script Properties lain (termasuk pepper PIN).

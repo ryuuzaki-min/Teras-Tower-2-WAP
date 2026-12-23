@@ -10,6 +10,10 @@ const PROP_SUPER_ADMIN_PIN_HASH = 'SUPER_ADMIN_PIN_HASH';
 const PROP_SUPER_ADMIN_PIN_SALT = 'SUPER_ADMIN_PIN_SALT';
 const PROP_PIN_HASH_PEPPER = 'PIN_HASH_PEPPER';
 const SESSION_SCHEMA_VERSION = 'TT2-auth-hardening-v1';
+// Penanda sesi pengurus. Mengubah nilainya mengeluarkan semua Admin dan Super Admin (warga tidak terpengaruh).
+// v24: sesi Admin yang dibuat sebelum celah pendaftaran ditutup tidak berlaku lagi.
+const ADMIN_SESSION_SCHEMA = SESSION_SCHEMA_VERSION + '/admin-v24';
+function sessionSchemaFor_(role) { return role === 'resident' ? SESSION_SCHEMA_VERSION : ADMIN_SESSION_SCHEMA; }
 const AUDIT_SHEET = 'AuditLog';
 
 const SHEET_DATA = 'Data Aspirasi';
@@ -280,7 +284,7 @@ function createSessionUser_(user, remember) {
     username: user.username,
     role: user.isSuperAdmin_ ? 'super_admin' : (user.isAdmin ? 'admin' : 'resident'),
     authVersion: getSessionVersion_(user.username),
-    schemaVersion: SESSION_SCHEMA_VERSION,
+    schemaVersion: sessionSchemaFor_(user.isSuperAdmin_ ? 'super_admin' : (user.isAdmin ? 'admin' : 'resident')),
     createdAt: new Date(now).toISOString(),
     expiresAt: now + (persistent ? SESSION_LONG_MS : SESSION_SHORT_MS),
     persistent: persistent
@@ -351,7 +355,7 @@ function requireSession_(token, roles) {
   let session = raw ? JSON.parse(raw) : loadPersistentSession_(token);
   if (session && session.expiresAt && Number(session.expiresAt) < Date.now()) session = null;
   if (!session) throw new Error('Sesi kedaluwarsa. Silakan login kembali.');
-  if (session.schemaVersion !== SESSION_SCHEMA_VERSION) throw new Error('Sesi lama tidak lagi berlaku. Silakan login kembali.');
+  if (session.schemaVersion !== sessionSchemaFor_(session.role)) throw new Error('Sesi lama tidak lagi berlaku. Silakan login kembali.');
   if (Number(session.authVersion || 0) !== getSessionVersion_(session.username)) throw new Error('Sesi telah dicabut. Silakan login kembali.');
   if (session.role === 'admin' && !isAdminUsername_(session.username)) throw new Error('Hak Admin sudah dicabut. Silakan login kembali.');
   if (roles && roles.indexOf(session.role) < 0) throw new Error('Anda tidak memiliki akses.');
@@ -543,7 +547,7 @@ function getManagementLog(sessionToken, category) {
   if (session.role === 'admin' && !isAdminUsername_(session.username)) return { authorized: false, data: [] };
   const categories = {
     warga: ['UPDATE_WARGA', 'DELETE_WARGA', 'ACTIVATE_ADMIN', 'DEACTIVATE_ADMIN'],
-    pin: ['RESET_PIN', 'REQUEST_RESET_PIN', 'PROCESS_RESET_PIN'],
+    pin: ['RESET_PIN', 'REQUEST_RESET_PIN', 'PROCESS_RESET_PIN', 'CHANGE_OWN_PIN', 'CHANGE_OWN_PIN_FAILED'],
     aspirasi: ['SUBMIT_ASPIRASI', 'UPDATE_TINDAK_LANJUT'],
     kepuasan: ['UPDATE_KEPUASAN'],
     agenda: ['SUBMIT_AGENDA_PROPOSAL', 'APPROVE_AGENDA_PROPOSAL', 'REJECT_AGENDA_PROPOSAL', 'CREATE_TOWER_AGENDA', 'UPDATE_TOWER_AGENDA', 'ARCHIVE_TOWER_AGENDA', 'RESTORE_TOWER_AGENDA'],
@@ -2054,6 +2058,9 @@ function deleteWargaUnlocked_(payload) {
   if (!isAdminUsername_(payload.adminUsername)) {
     return { success: false, message: 'Anda tidak memiliki akses.' };
   }
+  if (session.role !== 'super_admin' && isAdminUsername_(String(payload.username || ''))) {
+    return { success: false, message: 'Akun Admin hanya bisa dihapus oleh Super Admin.' };
+  }
   try {
     const sheet = getSheet_(SHEET_WARGA);
     const values = sheet.getDataRange().getValues();
@@ -3063,6 +3070,10 @@ function addAdmin(payload) {
       const existing = getSheetData_(SHEET_ADMINS);
       if (existing.some(function (row) { return row.Username && String(row.Username).toLowerCase() === username.toLowerCase(); })) {
         return { success: false, message: 'Username tersebut sudah terdaftar sebagai admin.' };
+      }
+      // v24: satu orang satu PIN. Akun warga diangkat lewat Kelola Warga agar tidak ada akun kembar.
+      if (getSheetData_(SHEET_WARGA).some(function (row) { return String(row.Username || '').trim().toLowerCase() === username; })) {
+        return { success: false, message: 'Username ini sudah dipakai akun warga. Angkat sebagai Admin dari Kelola Warga.' };
       }
       const sheet = getSheet_(SHEET_ADMINS);
       const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
@@ -4321,6 +4332,39 @@ function requireTrustedBackgroundCall_(e, name) {
   throw new Error('Fungsi ini hanya dapat dijalankan oleh pemicu terjadwal atau pemilik skrip.');
 }
 
+// v24: pemeriksaan harian akun Admin. Temuan masuk Log Sistem dan dikirim ke HP Super Admin,
+// sekali saja untuk temuan yang sama.
+function checkAdminAccounts_() {
+  const props = PropertiesService.getScriptProperties();
+  const nameOf = function (row) { return String(row.Username || '').trim().toLowerCase(); };
+  const admins = getSheetData_(SHEET_ADMINS).filter(nameOf);
+  const residents = {};
+  getSheetData_(SHEET_WARGA).forEach(function (row) { if (nameOf(row)) residents[nameOf(row)] = String(row.PIN || ''); });
+  const superName = String(getSuperAdminConfig_().username || '').toLowerCase();
+  const names = admins.map(nameOf);
+  const findings = [];
+  admins.forEach(function (row, index) {
+    const name = nameOf(row);
+    if (names.indexOf(name) !== index) findings.push(name + ': tercatat dua kali di sheet Admins');
+    else if (residents[name] !== undefined && residents[name] !== String(row.PIN || '')) findings.push(name + ': PIN di WargaBaru berbeda dari Admins. Jika akun ini dikenal, reset PIN-nya dari Kelola Warga');
+  });
+  if (superName && (residents[superName] !== undefined || names.indexOf(superName) >= 0)) findings.push(superName + ': username Super Admin dipakai akun lain');
+  let known = null;
+  try { known = JSON.parse(props.getProperty('ADMIN_NAMES_KNOWN') || 'null'); } catch (ignore) {}
+  const added = Array.isArray(known) ? names.filter(function (name, index) { return known.indexOf(name) < 0 && names.indexOf(name) === index; }) : [];
+  added.forEach(function (name) { findings.push(name + ': Admin baru sejak pemeriksaan sebelumnya'); });
+  props.setProperty('ADMIN_NAMES_KNOWN', JSON.stringify(names));
+  const signature = findings.join(' | ');
+  if (signature !== (props.getProperty('ADMIN_CHECK_LAST') || '')) {
+    props.setProperty('ADMIN_CHECK_LAST', signature);
+    if (findings.length) {
+      writeApplicationError_('Pemeriksaan akun Admin', new Error(signature), 'sistem');
+      if (superName) queuePush_({ usernames: [superName] }, { title: 'Periksa akun Admin', body: findings.length + ' hal perlu dilihat. Buka Log Sistem untuk rinciannya.', page: 'diagnostics' });
+    }
+  }
+  return findings;
+}
+
 function jalankanPembersihanAkunHarian(e) {
   requireTrustedBackgroundCall_(e, 'jalankanPembersihanAkunHarian');
   try {
@@ -4330,6 +4374,7 @@ function jalankanPembersihanAkunHarian(e) {
     try { report.jelajahTitik = withScriptLock_(function () { return fillJelajahCoordinates_(25); }); } catch (err) { writeApplicationError_('fillJelajahCoordinates_', err, 'sistem'); }
     try { report.logNotifikasiDipangkas = withScriptLock_(pruneNotificationLog_); } catch (err) { writeApplicationError_('pruneNotificationLog_', err, 'sistem'); }
     try { report.idAspirasi = withScriptLock_(repairAspirasiIds_); } catch (err) { writeApplicationError_('repairAspirasiIds_', err, 'sistem'); }
+    try { report.akunAdmin = checkAdminAccounts_(); } catch (err) { writeApplicationError_('checkAdminAccounts_', err, 'sistem'); }
     try { report.retensi = withScriptLock_(applyDataRetention_); } catch (err) { writeApplicationError_('applyDataRetention_', err, 'sistem'); }
     // v20: pasang pemicu pengingat agenda bila belum ada (tanpa perlu dijalankan dari editor).
     try { report.pemicuPengingat = ensureAgendaReminderTrigger_(false) ? 'dibuat' : 'ada'; } catch (err) { writeApplicationError_('ensureAgendaReminderTrigger_', err, 'sistem'); }
