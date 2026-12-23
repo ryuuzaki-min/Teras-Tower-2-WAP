@@ -378,3 +378,9 @@ Jalankan `aktifkanOtomatisasiTT2` tidak perlu; FAQ baru masuk lewat pemicu haria
 - Notifikasi push untuk versi iPhone/PWA (Web Push, iOS 16.4+).
 - Versi App Store/TestFlight (butuh akun Apple Developer).
 - Token CSS tahap 2 (blok CSS lama) dan mode gelap.
+
+## 10j. Pembaruan v23 (versi 1.9.1) — perbaikan kalimat formulir aspirasi
+
+- Ajakan melapor sendiri ke Tenant Relation diganti: "Segala aspirasi akan dibantu push ke para Pengelola agar lebih cepat ditindaklanjuti dan diawasi bersama." (formulir aspirasi dan FAQ).
+- FAQ yang sudah terisi di sheet diperbarui otomatis (`FAQ_V23`), kecuali jawabannya sudah diubah pengurus.
+- Urutan rilis: (1) salin `Code.gs` dan `JavaScript.html` ke GAS lalu terbitkan versi baru; (2) unggah zip ke GitHub; (3) buat rilis bertag `v1.9.1`.

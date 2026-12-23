@@ -1007,6 +1007,21 @@ test('v21 FAQ: instalasi yang sudah v20 hanya mendapat 3 entri v21 (cara pasang,
   assert.ok(!e.ctx.jalankanPembersihanAkunHarian().faqBaru);
 });
 
+test('v23 FAQ: kalimat lama di sheet diganti sekali; jawaban yang diubah pengurus tetap', function () {
+  const e = env({});
+  e.props.FAQ_SEEDED = '1'; e.props.FAQ_V19 = '1'; e.props.FAQ_V20 = '1'; e.props.FAQ_V21 = '1'; e.props.FAQ_V22 = '1';
+  const lama = 'Tidak secara langsung. Aplikasi ini tidak terhubung langsung ke Tenant Relation WAP, hanya ke Paguyuban yang diwakili Koordinator Tower 2 WAP. Untuk urusan yang harus ditangani Tenant Relation, laporkan juga langsung ke sana.';
+  addSheet(e, 'FAQ', [['ID', 'Bagian', 'Peran', 'Pertanyaan', 'Jawaban', 'Urutan', 'UpdatedAt', 'UpdatedBy'],
+    ['FAQ-V22-01', 'Mengenal aplikasi', 'warga', 'T', lama, 10, new Date(), 'bawaan'],
+    ['FAQ-002', 'Umum', 'warga', 'U', 'Versi pengurus. Untuk urusan yang harus ditangani Tenant Relation, laporkan juga langsung ke sana.', 20, new Date(), 'admin1']]);
+  assert.strictEqual(e.ctx.jalankanPembersihanAkunHarian().faqBaru, true);
+  const rows = e.sheets.FAQ.data;
+  assert.ok(/dibantu push ke para Pengelola/.test(rows[1][4]) && !/laporkan juga/.test(rows[1][4]));
+  assert.ok(/^Versi pengurus/.test(rows[2][4]) && /laporkan juga/.test(rows[2][4]), 'ubahan pengurus tidak disentuh');
+  assert.strictEqual(rows.length, 3);
+  assert.ok(!e.ctx.jalankanPembersihanAkunHarian().faqBaru, 'tidak diulang');
+});
+
 test('v20 A12: kejadian agenda mingguan dan bulanan (tanggal 31 dilewati di bulan pendek)', function () {
   const e = env({});
   const occ = function (row, a, b) { return e.ctx.agendaOccurrences_(row, a, b).join(','); };

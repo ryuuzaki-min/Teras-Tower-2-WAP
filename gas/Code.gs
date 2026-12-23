@@ -4967,14 +4967,17 @@ const FAQ_V21_ADDITIONS = [
 Array.prototype.push.apply(FAQ_DEFAULTS, FAQ_V21_ADDITIONS);
 // v22: cakupan aplikasi (Script Property FAQ_V22=1).
 const FAQ_V22_ADDITIONS = [
-  ['Mengenal aplikasi', 'warga', 'Apakah aplikasi ini terhubung ke Tenant Relation WAP?', 'Tidak secara langsung. Aplikasi ini tidak terhubung langsung ke Tenant Relation WAP, hanya ke Paguyuban yang diwakili Koordinator Tower 2 WAP. Untuk urusan yang harus ditangani Tenant Relation, laporkan juga langsung ke sana.'],
+  ['Mengenal aplikasi', 'warga', 'Apakah aplikasi ini terhubung ke Tenant Relation WAP?', 'Tidak secara langsung. Aplikasi ini tidak terhubung langsung ke Tenant Relation WAP, hanya ke Paguyuban yang diwakili Koordinator Tower 2 WAP. Segala aspirasi akan dibantu push ke para Pengelola agar lebih cepat ditindaklanjuti dan diawasi bersama.'],
   ['Mengenal aplikasi', 'warga', 'Siapa yang boleh memakai aplikasi ini?', 'Untuk penghuni, pengunjung, pengelola, dan siapa pun yang pernah berada di Tower 2 Wisma Atlet Pademangan. Masukan dari mereka semua diterima; saat mendaftar, pilih status yang sesuai.']
 ];
 Array.prototype.push.apply(FAQ_DEFAULTS, FAQ_V22_ADDITIONS);
 const FAQ_MIGRATIONS = [['FAQ_V19', 'V19', FAQ_V19_ADDITIONS], ['FAQ_V20', 'V20', FAQ_V20_ADDITIONS], ['FAQ_V21', 'V21', FAQ_V21_ADDITIONS], ['FAQ_V22', 'V22', FAQ_V22_ADDITIONS]];
 function faqMigrationPending_(props) {
-  return FAQ_MIGRATIONS.some(function (m) { return props.getProperty(m[0]) !== '1'; });
+  return props.getProperty('FAQ_V23') !== '1' || FAQ_MIGRATIONS.some(function (m) { return props.getProperty(m[0]) !== '1'; });
 }
+// v23: mengganti kalimat lama di sheet FAQ yang sudah terisi. Jawaban yang sudah diubah pengurus tidak disentuh.
+const FAQ_V23_OLD = 'Untuk urusan yang harus ditangani Tenant Relation, laporkan juga langsung ke sana.';
+const FAQ_V23_NEW = 'Segala aspirasi akan dibantu push ke para Pengelola agar lebih cepat ditindaklanjuti dan diawasi bersama.';
 
 function faqRolesFor_(role) {
   if (role === 'super_admin') return ['warga', 'admin', 'super'];
@@ -5010,6 +5013,7 @@ function ensureFaqSheet_() {
     if (rows.length) sheet.getRange(2, 1, rows.length, FAQ_HEADERS.length).setValues(rows);
     props.setProperty('FAQ_SEEDED', '1');
     FAQ_MIGRATIONS.forEach(function (m) { props.setProperty(m[0], '1'); });
+    props.setProperty('FAQ_V23', '1');
   } else if (faqMigrationPending_(props)) {
     const existing = sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, FAQ_HEADERS.length).getValues() : [];
     const questions = existing.map(function (r) { return String(r[3] || '').trim().toLowerCase(); });
@@ -5025,6 +5029,16 @@ function ensureFaqSheet_() {
       });
       props.setProperty(m[0], '1');
     });
+    if (props.getProperty('FAQ_V23') !== '1') {
+      const last = sheet.getLastRow();
+      for (let row = 2; row <= last; row++) {
+        const cell = sheet.getRange(row, 5);
+        const answer = String(cell.getValue() || '');
+        const original = FAQ_V22_ADDITIONS[0][3].replace(FAQ_V23_NEW, FAQ_V23_OLD);
+        if (answer === original) cell.setValue(FAQ_V22_ADDITIONS[0][3]);
+      }
+      props.setProperty('FAQ_V23', '1');
+    }
   }
   return sheet;
 }
