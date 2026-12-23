@@ -537,25 +537,30 @@
           tryRestoreSession(index + 1);
           return;
         }
+        // Buka Beranda langsung dari sesi tersimpan; pemeriksaan server menyusul di latar belakang.
+        // Aman karena server tetap memeriksa sesi di setiap permintaan.
+        const token = currentUser.sessionToken;
+        const stillSame = function () { return !!currentUser && currentUser.sessionToken === token; };
+        showMainScreen();
         runServerWithLoader()
           .withSuccessHandler(function (result) {
-            if (result && result.valid) {
-              // Rehydrate role flags from the server so sessions created by an
-              // older frontend cannot make SuperAdmin disappear after refresh.
-              currentUser.isSuperAdmin = result.role === 'super_admin';
-              currentUser.isAdmin = result.role === 'admin' || result.role === 'super_admin';
-              updateStoredSession(currentUser);
-              showMainScreen();
-            } else {
-              tryRestoreSession(index + 1);
-            }
+            if (!stillSame()) return;
+            if (!result || !result.valid) { tryRestoreSession(index + 1); return; }
+            // Rehydrate role flags from the server so sessions created by an
+            // older frontend cannot make SuperAdmin disappear after refresh.
+            const isSuper = result.role === 'super_admin';
+            const isAdmin = result.role === 'admin' || isSuper;
+            const roleChanged = !!currentUser.isSuperAdmin !== isSuper || !!currentUser.isAdmin !== isAdmin;
+            currentUser.isSuperAdmin = isSuper;
+            currentUser.isAdmin = isAdmin;
+            updateStoredSession(currentUser);
+            if (roleChanged) showMainScreen();
           })
           .withFailureHandler(function (err) {
-            // v24: tanpa sinyal, sesi tidak dihapus. Server tetap memeriksa sesi di setiap permintaan.
-            if (err && err.isNetworkError) showMainScreen();
-            else tryRestoreSession(index + 1);
+            // v24: tanpa sinyal, sesi tidak dihapus.
+            if (stillSame() && !(err && err.isNetworkError)) tryRestoreSession(index + 1);
           })
-          .validateSession(currentUser.sessionToken);
+          .validateSession(token);
       } catch(e) {
         tryRestoreSession(index + 1);
       }
