@@ -1,7 +1,7 @@
 {
   "name": "Teras Tower 2",
   "short_name": "Teras T2",
-  "description": "Aplikasi warga Tower 2 Wisma Atlet Pademangan",
+  "description": "Untuk penghuni dan pengunjung Tower 2 Wisma Atlet Pademangan. Tidak terhubung langsung ke Tenant Relation WAP.",
   "lang": "id",
   "start_url": "./",
   "scope": "./",
@@ -9,6 +9,15 @@
   "orientation": "portrait",
   "background_color": "#F3FDFF",
   "theme_color": "#0E9CBF",
+  "shortcuts": [
+    {
+      "name": "Sampaikan Aspirasi",
+      "short_name": "Lapor",
+      "description": "Langsung ke formulir aspirasi",
+      "url": "./?aksi=lapor",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

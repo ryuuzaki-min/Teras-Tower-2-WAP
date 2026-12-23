@@ -12,6 +12,7 @@
       <div class="login-card">
         <h1>Selamat Datang</h1>
         <p class="prolog-text"><?= appInfo.Deskripsi ?></p>
+        <p class="scope-note" id="loginScopeNote"><strong>Untuk Tower 2.</strong> Penghuni, pengunjung, dan siapa pun yang pernah berada di Tower 2 boleh memberi masukan. Aplikasi ini tidak terhubung langsung ke Tenant Relation WAP, hanya ke Paguyuban yang diwakili Koordinator Tower 2 WAP.</p>
         <div class="auth-toggle">
           <button class="auth-toggle-btn active" id="tabLogin" onclick="showAuthTab('login')">Masuk</button>
           <button class="auth-toggle-btn" id="tabRegister" onclick="showAuthTab('register')">Buat Akun</button>
@@ -83,6 +84,7 @@
           </div>
           <button class="btn-primary" id="btnRegister" onclick="registerUser()">Daftar</button>
         </div>
+        <div id="loginMobileLink"></div>
         <p class="footer-note"><?= appInfo.Penutup ? appInfo.Penutup : '' ?></p>
       </div>
     </div>

@@ -587,8 +587,23 @@ test('v17: daftar nomor untuk halaman Kelola butuh sesi admin; warga tetap lewat
   assert.throws(function () { ctx.getNomorDarurat(login(e, 'budi')); }, 'warga ditolak');
   assert.strictEqual(ctx.getNomorPenting(login(e, 'admin1'))[0].Nomor, '0215550100');
   assert.strictEqual(ctx.getNomorDarurat(login(e, 'admin1'))[0].Nomor, '118');
-  const kontak = ctx.getKontakData();
+  const kontak = ctx.getKontakData(login(e, 'budi'));
   assert.strictEqual(kontak.nomorPenting.length, 1); assert.strictEqual(kontak.nomorDarurat.length, 1);
+});
+
+test('v22: kontak wajib login; tanpa token hanya nomor darurat kode pendek', function () {
+  const e = jelajahEnv();
+  const ctx = e.ctx;
+  e.sheets.NomorPenting = undefined;
+  ctx.SpreadsheetApp.getActiveSpreadsheet().insertSheet('NomorPenting');
+  ctx.SpreadsheetApp.getActiveSpreadsheet().insertSheet('NomorDarurat');
+  e.sheets.NomorPenting.data.push(['Nama', 'Nomor'], ['Teknisi', '081200001111']);
+  e.sheets.NomorDarurat.data.push(['Nama', 'Nomor'], ['Ambulans', '118'], ['Satpam pribadi', '081299998888'], ['Darurat', 112]);
+  const publik = ctx.getKontakData();
+  assert.strictEqual(publik.nomorPenting.length, 0);
+  assert.strictEqual(publik.nomorDarurat.map(function (r) { return String(r.Nomor); }).join(','), '118,112');
+  assert.throws(function () { ctx.getKontakData('token-palsu'); }, 'token tidak sah ditolak');
+  assert.strictEqual(ctx.getKontakData(login(e, 'budi')).nomorDarurat.length, 3);
 });
 
 test('v17 Jelajah: duplikat ditolak di server (PlaceId, nomor telepon, nama + lokasi)', function () {
@@ -957,9 +972,9 @@ test('v19 FAQ: entri fitur baru ditambahkan sekali ke FAQ yang sudah ada tanpa m
   const rows = e.sheets.FAQ.data;
   assert.strictEqual(rows[1][4], 'Jawaban admin', 'isi lama tetap');
   assert.strictEqual(rows.filter(function (r) { return r[3] === 'Apa itu Dinding Apresiasi?'; }).length, 1, 'pertanyaan yang sudah ada tidak digandakan');
-  assert.strictEqual(rows.length, 3 + 7 + 3, '7 entri v19 (1 sudah ada) + 3 entri v20');
+  assert.strictEqual(rows.length, 3 + 7 + 3 + 3 + 2, '7 entri v19 (1 sudah ada) + 3 v20 + 3 v21 + 2 v22');
   e.ctx.ensureFaqSheet_();
-  assert.strictEqual(e.sheets.FAQ.data.length, 13, 'hanya sekali');
+  assert.strictEqual(e.sheets.FAQ.data.length, 18, 'hanya sekali');
 });
 
 test('v20 FAQ: instalasi yang sudah v19 hanya mendapat entri v20, lewat pemicu harian', function () {
@@ -970,10 +985,26 @@ test('v20 FAQ: instalasi yang sudah v19 hanya mendapat entri v20, lewat pemicu h
   const rep = e.ctx.jalankanPembersihanAkunHarian();
   assert.strictEqual(rep.faqBaru, true);
   const rows = e.sheets.FAQ.data;
-  assert.strictEqual(rows.length, 2 + 3);
+  assert.strictEqual(rows.length, 2 + 3 + 3 + 2, 'v20 + v21 + v22');
   assert.ok(rows.some(function (r) { return r[0] === 'FAQ-V20-01' && /17\.00/.test(r[4]); }));
   assert.strictEqual(e.props.FAQ_V20, '1');
   assert.ok(!e.ctx.jalankanPembersihanAkunHarian().faqBaru, 'tidak diulang');
+});
+
+test('v21 FAQ: instalasi yang sudah v20 hanya mendapat 3 entri v21 (cara pasang, tanpa APK, langsung lapor)', function () {
+  const e = env({});
+  e.props.FAQ_SEEDED = '1'; e.props.FAQ_V19 = '1'; e.props.FAQ_V20 = '1';
+  addSheet(e, 'FAQ', [['ID', 'Bagian', 'Peran', 'Pertanyaan', 'Jawaban', 'Urutan', 'UpdatedAt', 'UpdatedBy'],
+    ['FAQ-001', 'Umum', 'warga', 'Pertanyaan buatan admin', 'Jawaban admin', 10, new Date(), 'admin1']]);
+  const rep = e.ctx.jalankanPembersihanAkunHarian();
+  assert.strictEqual(rep.faqBaru, true);
+  const rows = e.sheets.FAQ.data;
+  assert.strictEqual(rows.length, 2 + 3 + 2);
+  assert.ok(rows.some(function (r) { return r[0] === 'FAQ-V21-01' && /cara-pasang\.html/.test(r[4]); }), 'tautan Cara pasang ada di FAQ');
+  assert.ok(rows.some(function (r) { return r[0] === 'FAQ-V21-03' && /formulir aspirasi/.test(r[4]); }));
+  assert.strictEqual(e.props.FAQ_V21, '1');
+  assert.ok(!e.ctx.jalankanPembersihanAkunHarian().faqBaru, 'tidak diulang');
+  assert.ok(!e.ctx.jalankanPembersihanAkunHarian().faqBaru);
 });
 
 test('v20 A12: kejadian agenda mingguan dan bulanan (tanggal 31 dilewati di bulan pendek)', function () {

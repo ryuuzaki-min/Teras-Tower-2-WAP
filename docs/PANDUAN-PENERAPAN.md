@@ -326,6 +326,53 @@ Data Aspirasi: `Publik, JudulPublik, LokasiPublik, CatatanPublik, PublikPada, Pu
 
 **Langkah pasang:** salin keempat berkas `gas/`, Deploy → Kelola deployment → versi baru, unggah zip, rilis tag `v1.7.0`.
 
+## 10h. Pembaruan v21 (versi 1.8.0) — Cara pasang & langsung lapor
+
+**Halaman "Cara pasang"** (`web/cara-pasang.html`, terbit di GitHub Pages bersama kebijakan privasi dan hapus akun)
+- Panduan untuk warga: unduh APK dari tautan resmi, "Tetap unduh" di Chrome, "Detail lainnya → Tetap instal" di Play Protect,
+  mengapa peringatan itu muncul, jangan mematikan Play Protect, dan alternatif PWA tanpa APK (Android Chrome dan iPhone Safari).
+- Tautkan dari Lynk.id, selebaran, dan QR di area bersama: `https://ryuuzaki-min.github.io/Teras-Tower-2-WAP/cara-pasang.html`.
+- **Sidik jari SHA-256 kunci tanda tangan** (opsional, bukan rahasia): jalankan di komputer pengelola
+  `keytool -list -v -keystore terastower2.keystore -alias <alias>`, salin baris `SHA256:`, lalu isi `app.config.json` →
+  `"apkSha256": "AA:BB:…"` (atau variabel `TT2_APK_SHA256` saat build). Bila kosong, bagian "Mencocokkan keaslian APK" disembunyikan.
+  Jangan salin kata sandi keystore; hanya sidik jari yang boleh masuk repo.
+- Screenshot popup Chrome/Play Protect belum ada (berbeda antar-merek HP). Bila ingin, tambahkan gambar ke `web/` dan sisipkan di halaman.
+
+**Langsung ke formulir aspirasi** (target UX: ketuk ikon → langsung lapor)
+- Warga bisa mengaktifkan **Menu → Profil Saya → "Langsung buka formulir aspirasi"** (tersimpan di HP itu; admin tidak terpengaruh).
+  Tombol Kembali dari formulir menuju Beranda.
+- Tautan `…/?aksi=lapor` membuka formulir sekali (cocok untuk QR di lobi/lift). Pada PWA yang terpasang, **tekan lama ikon** menampilkan
+  pintasan **Sampaikan Aspirasi** (`shortcuts` di manifest). Belum ada pintasan ikon di APK (butuh konfigurasi native; calon pekerjaan berikutnya).
+
+**Pasang di layar utama (PWA)**: Beranda menampilkan kartu "Pasang di layar utama" hanya di peramban HTTPS yang belum terpasang
+(Chrome: tombol Pasang; iPhone Safari: petunjuk Bagikan → Tambah ke Layar Utama). Bisa ditutup ("Nanti saja"). Tidak tampil di APK atau mode web Apps Script.
+
+**Perbaikan cache PWA:** service worker dulu menyimpan **halaman apa pun** yang dibuka di domain Pages (mis. kebijakan privasi) sebagai kerangka
+aplikasi, sehingga membuka aplikasi tanpa sinyal bisa menampilkan halaman yang salah. Kini hanya akar aplikasi dan `index.html` yang ditangani.
+Setelah rilis, pengguna PWA mendapat service worker baru otomatis saat membuka aplikasi.
+
+**Perbaikan kecil:** kotak kepuasan di Beranda tidak lagi menimbulkan error bila halaman berganti sebelum data tiba.
+
+**FAQ:** 3 entri baru bagian "Memasang aplikasi" ditambahkan sekali (Script Property `FAQ_V21`), tanpa menimpa isi.
+
+**Langkah pasang:** salin keempat berkas `gas/`, Deploy → Kelola deployment → versi baru, unggah zip, rilis tag `v1.8.0`.
+Jalankan `aktifkanOtomatisasiTT2` tidak perlu; FAQ baru masuk lewat pemicu harian 02.00 WIB.
+
+## 10i. Pembaruan v22 (versi 1.9.0) — tautan versi HP & cakupan Tower 2
+
+- Versi web (Apps Script dan PWA): tombol **Unduh aplikasi Android (APK)** dan **Cara pasang** di layar masuk dan Beranda. iPhone melihat petunjuk
+  "Tambah ke Layar Utama". APK tidak menampilkannya.
+- Penegasan "khusus Tower 2, tidak terhubung langsung ke Tenant Relation WAP" di layar masuk, formulir aspirasi, kaki halaman, FAQ (`FAQ_V22`),
+  Cara pasang, kebijakan privasi, manifest, dan README.
+- Perbaikan: jawaban server yang terlambat tidak lagi menimbulkan error atau menimpa halaman lain (kirim aspirasi, Kelola Jelajah).
+- Cakupan: penghuni, pengunjung, pengelola, dan siapa pun yang pernah berada di Tower 2 boleh mendaftar dan memberi masukan.
+- **Kontak wajib login** (`getKontakData`). APK 1.7.0 ke bawah hanya akan melihat nomor darurat kode pendek (mis. 112, 118) sampai diperbarui;
+  salinan offline yang sudah tersimpan tetap terbaca saat tanpa sinyal.
+- v21 (10h) belum pernah dirilis; langkah di bawah sekaligus merilisnya.
+
+**Urutan rilis:** (1) salin 4 berkas `gas/` ke editor Apps Script lalu Deploy → Kelola deployment → versi baru; (2) unggah zip ke GitHub
+(workflow membongkar, membangun, dan **langsung memperbarui PWA**); (3) buat rilis bertag `v1.9.0` untuk APK warga.
+
 ## 11. Tahap berikutnya
 
 - Notifikasi push untuk versi iPhone/PWA (Web Push, iOS 16.4+).

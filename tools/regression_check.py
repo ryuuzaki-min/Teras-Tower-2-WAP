@@ -104,6 +104,24 @@ if os.path.exists(cap_path):
     ok('"allowMixedContent": false' in cap, 'mixed content dimatikan')
     ok('"webContentsDebuggingEnabled": false' in cap, 'debug WebView dimatikan')
 
+print('5. Distribusi & alur masuk (v21)')
+def rd_up(*parts):
+    path = os.path.join(root, '..', *parts)
+    return open(path, encoding='utf-8').read() if os.path.exists(path) else None
+sw_src, man_src, cp_src, shell_src = rd_up('web', 'sw.js'), rd_up('web', 'manifest.webmanifest'), rd_up('web', 'cara-pasang.html'), rd_up('web', 'app-shell.js')
+if sw_src is not None:
+    ok("url.pathname !== scopePath" in sw_src, 'service worker hanya menangani halaman aplikasi (tidak menimpa cache dengan halaman lain)')
+if man_src is not None:
+    ok('"shortcuts"' in man_src and 'aksi=lapor' in man_src, 'manifest punya pintasan Sampaikan Aspirasi (?aksi=lapor)')
+if cp_src is not None:
+    ok('releases/latest/download/TerasTower2.apk' in cp_src, 'halaman Cara pasang menautkan unduhan resmi')
+    ok('mailto:' in cp_src and 'Play Protect' in cp_src, 'halaman Cara pasang memuat kontak koordinator dan panduan Play Protect')
+if shell_src is not None:
+    ok("installState" in shell_src and "beforeinstallprompt" in shell_src, 'app-shell menyediakan installState/promptInstall untuk PWA')
+ok("['FAQ_V21', 'V21', FAQ_V21_ADDITIONS]" in src, 'FAQ_V21 terdaftar di FAQ_MIGRATIONS')
+ok('function consumeLaunchPage' in js and "isResidentUser()" in js.split('function consumeLaunchPage', 1)[1][:200], 'buka-langsung-formulir hanya berlaku untuk warga biasa')
+ok(bool(re.search(r'const kepuasanBox = document\.getElementById\(.kepuasanBox.\);\s*if \(!kepuasanBox\) return', js)), 'kotak kepuasan tahan terhadap halaman yang sudah berganti')
+
 print()
 print(f'Ringkasan: {len(fails)} FAIL, {len(warns)} WARN')
 sys.exit(1 if fails else 0)

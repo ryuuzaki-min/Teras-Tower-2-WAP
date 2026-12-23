@@ -99,6 +99,25 @@ writeFileSync(join(out, 'config.js'),
   '// Dibuat otomatis oleh tools/build-web.mjs — jangan disunting manual.\n' +
   'window.TT2_CONFIG = ' + JSON.stringify({ apiUrl, buildVersion: pkg.version, buildNumber }, null, 2) + ';\n');
 
+// 3b. Halaman "Cara pasang": sidik jari SHA-256 kunci tanda tangan APK (bukan rahasia, boleh publik).
+// Diisi di app.config.json → "apkSha256" (hasil `keytool -list -v`). Kosong → bagiannya disembunyikan.
+{
+  const raw = String(process.env.TT2_APK_SHA256 || fileConfig.apkSha256 || '').trim();
+  const hex = raw.replace(/[:\s]/g, '').toUpperCase();
+  if (raw && !/^[0-9A-F]{64}$/.test(hex)) {
+    console.error('apkSha256 harus 64 digit heksadesimal (boleh dipisah titik dua).');
+    process.exit(1);
+  }
+  const pagePath = join(out, 'cara-pasang.html');
+  if (existsSync(pagePath)) {
+    let page = readFileSync(pagePath, 'utf8');
+    if (hex) page = page.replace('__APK_SHA256__', hex.match(/.{2}/g).join(':'));
+    else page = page.replace(/\s*<!--SHA-BEGIN-->[\s\S]*?<!--SHA-END-->/, '');
+    if (page.includes('__APK_SHA256__')) throw new Error('Penanda __APK_SHA256__ tidak terganti.');
+    writeFileSync(pagePath, page);
+  }
+}
+
 // 4. Service worker: versi cache berdasarkan isi berkas, agar pembaruan PWA terbaca.
 const shellFiles = ['icons/logo.png', 'index.html', 'style.css', 'app.js', 'config.js', 'boot-cache.js', 'tt2-remote.js', 'app-shell.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];

@@ -578,8 +578,32 @@
     document.getElementById('mainScreen').style.display = 'flex';
     setupNavigation();
     setupScrollHeader();
+    const launchPage = consumeLaunchPage();
     navigateTo('beranda', { fromHistory: true });
     resetAppHistory('beranda');
+    // v21: bila warga memilihnya (Profil) atau membuka pintasan "Sampaikan Aspirasi" / tautan ?aksi=lapor,
+    // aplikasi langsung membuka formulir aspirasi. Tombol Kembali tetap menuju Beranda.
+    if (launchPage !== 'beranda') navigateTo(launchPage);
+  }
+
+  // v21: halaman pertama setelah masuk. Hanya warga biasa; admin selalu ke Beranda.
+  const LAUNCH_PREF_KEY = 'tt2-buka-lapor';
+  function isResidentUser() { return !!currentUser && !currentUser.isAdmin && !currentUser.isSuperAdmin; }
+  function getLaunchPref() {
+    try { return localStorage.getItem(LAUNCH_PREF_KEY) === '1'; } catch (e) { return false; }
+  }
+  function setLaunchPref(on) {
+    try { if (on) localStorage.setItem(LAUNCH_PREF_KEY, '1'); else localStorage.removeItem(LAUNCH_PREF_KEY); } catch (e) { /* penyimpanan tidak tersedia */ }
+  }
+  function consumeLaunchPage() {
+    if (!isResidentUser()) return 'beranda';
+    let fromLink = false;
+    try {
+      fromLink = /(?:^|[?&])aksi=lapor(?:&|$)/.test(String(window.location.search || ''));
+      // Tautan hanya berlaku sekali: buang dari alamat agar keluar-masuk akun tidak memaksa formulir lagi.
+      if (fromLink && window.history && history.replaceState) history.replaceState(history.state, '', window.location.pathname + (window.location.hash || ''));
+    } catch (e) { /* abaikan */ }
+    return (fromLink || getLaunchPref()) ? 'form' : 'beranda';
   }
 
   function showAppDialog(message, options) {
@@ -974,9 +998,29 @@
 
   // v19: kebijakan privasi (syarat Google Play: dapat diakses dari dalam aplikasi).
   const PRIVACY_POLICY_URL = 'https://ryuuzaki-min.github.io/Teras-Tower-2-WAP/kebijakan-privasi.html';
+  // v22: tautan versi HP untuk pengguna web (Apps Script dan PWA). APK sendiri tidak menampilkannya.
+  const APK_UNDUH_URL = 'https://github.com/ryuuzaki-min/Teras-Tower-2-WAP/releases/latest/download/TerasTower2.apk';
+  function mobileDownloadHTML() {
+    if (window.TT2Shell && window.TT2Shell.isNative) return '';
+    const ua = String(navigator.userAgent || '');
+    const isIos = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    const guide = '<a class="footer-link" href="' + CARA_PASANG_URL + '" target="_blank" rel="noopener">Cara pasang</a>';
+    return '<div class="mobile-download">' + (isIos
+      ? '<span>📱 iPhone: buka menu Bagikan di Safari, lalu <strong>Tambah ke Layar Utama</strong>.</span>' + guide
+      : '<a class="mobile-download-btn" href="' + APK_UNDUH_URL + '" target="_blank" rel="noopener">📱 Unduh aplikasi Android (APK)</a>' + guide) +
+      '</div>';
+  }
+  function renderLoginMobileLink() {
+    const slot = document.getElementById('loginMobileLink');
+    if (slot) slot.innerHTML = mobileDownloadHTML();
+  }
+  // Ditunda satu giliran agar semua konstanta di berkas ini sudah siap.
+  setTimeout(renderLoginMobileLink, 0);
+
   function getCopyrightFooter() {
     const v = getDisplayVersion();
-    return '<div class="copyright-footer"><span>© 2026 Capt.Rea · <a class="footer-link" href="' + PRIVACY_POLICY_URL + '" target="_blank" rel="noopener">Privasi</a></span><span class="version-pill" title="Versi ' + escapeAttr(v.kind) + '">' +
+    return '<p class="scope-note scope-note-footer">Untuk Tower 2 · Tidak terhubung langsung ke Tenant Relation WAP</p>' +
+      '<div class="copyright-footer"><span>© 2026 Capt.Rea · <a class="footer-link" href="' + PRIVACY_POLICY_URL + '" target="_blank" rel="noopener">Privasi</a></span><span class="version-pill" title="Versi ' + escapeAttr(v.kind) + '">' +
       '<span class="version-pill-kind">' + escapeHtml(v.kind) + '</span>v' + escapeHtml(v.text) + '</span></div>';
   }
 
@@ -2200,10 +2244,11 @@
     if (!currentUser || (!currentUser.isAdmin && !currentUser.isSuperAdmin)) { content.innerHTML = getTopBar('Kelola Jelajah') + '<div class="empty-state">Halaman ini hanya tersedia untuk Admin dan SuperAdmin.</div>' + getCopyrightFooter(); return; }
     content.innerHTML = getTopBar('Kelola Jelajah') + '<div class="page-title">Kelola Jelajah</div><div id="kelolaJelajahContent"><div class="spinner">Memuat data Jelajah…</div></div>' + getCopyrightFooter();
     runServerWithLoader().withSuccessHandler(function (result) {
+      if (!document.getElementById('kelolaJelajahContent')) return; // halaman sudah berganti
       if (!result || !result.success) { document.getElementById('kelolaJelajahContent').innerHTML = '<div class="empty-state">Data Kelola Jelajah tidak dapat dimuat.</div>'; return; }
       kelolaJelajahData = result;
       showKelolaJelajahPanel();
-    }).withFailureHandler(function (err) { document.getElementById('kelolaJelajahContent').innerHTML = '<div class="empty-state">Gagal memuat Kelola Jelajah: ' + escapeHtml(err.message || '') + '</div>'; })
+    }).withFailureHandler(function (err) { const box = document.getElementById('kelolaJelajahContent'); if (box) box.innerHTML = '<div class="empty-state">Gagal memuat Kelola Jelajah: ' + escapeHtml(err.message || '') + '</div>'; })
       .getKelolaJelajah(currentUser.sessionToken);
   }
   function setKelolaJelajahTab(tab) { if (['rekomendasi', 'katalog', 'laporan', 'pengaturan'].indexOf(tab) < 0) return; kelolaJelajahTab = tab; showKelolaJelajahPanel(); }
@@ -2606,8 +2651,10 @@
       '<button type="button" class="home-agenda-link" onclick="navigateTo(\'kalenderKerja\')" aria-label="Buka Kalender Kerja dan agenda Tower 2">' +
         '<span id="homeClockDate">Memuat tanggal dan jam…</span><span class="home-agenda-hint">Ketuk untuk melihat agenda Tower 2</span>' +
       '</button>' +
-      '<div id="homePengumuman" class="home-pengumuman-slot" aria-live="polite"></div>';
+      '<div id="homePengumuman" class="home-pengumuman-slot" aria-live="polite"></div>' +
+      '<div id="homeInstallSlot"></div>';
     setTimeout(loadHomePengumuman, 0);
+    setTimeout(renderInstallCard, 0);
 
     // KEPUASAN BOX (hanya untuk user biasa, bukan admin/superadmin)
     if (!currentUser.isAdmin && !currentUser.isSuperAdmin) {
@@ -2625,13 +2672,42 @@
       html += '<div class="notification-toolbar"><div class="notification-stats"><span>Total <strong id="adminTotalCount">0</strong></span><span>Belum <strong id="adminPendingCount">0</strong></span><span>Selesai <strong id="adminDoneCount">0</strong></span><span>Prioritas <strong id="adminHighPriorityCount">0</strong></span></div><span id="adminNotificationSync" class="notification-sync">Belum diperbarui</span><button id="btnRefreshNotifications" class="btn-small btn-notification" onclick="loadAdminNotificationBadges()">↻ Perbarui</button><button id="btnMarkAllNotifications" class="btn-small btn-notification" onclick="markAllAdminNotificationsSeen()">Tandai semua dibaca</button></div>';
     }
 
-    html += '</div>' + getCopyrightFooter();
+    html += '</div>' + mobileDownloadHTML() + getCopyrightFooter();
     document.getElementById('pageContent').innerHTML = html;
     initBannerCarousel();
     startHomeClock();
     if (currentUser && currentUser.isAdmin) setTimeout(loadAdminNotificationBadges, 0);
     if (currentUser && currentUser.isSuperAdmin) setTimeout(loadErrorLogBadge, 0);
     if (currentUser && !currentUser.isAdmin && !currentUser.isSuperAdmin) setTimeout(loadResidentNotificationBadge, 0);
+  }
+
+  // v21: ajakan memasang ikon di layar utama (hanya PWA/peramban; APK dan mode GAS tidak menampilkannya).
+  const CARA_PASANG_URL = 'https://ryuuzaki-min.github.io/Teras-Tower-2-WAP/cara-pasang.html';
+  const INSTALL_DISMISS_KEY = 'tt2-pasang-ditutup';
+  function renderInstallCard() {
+    const slot = document.getElementById('homeInstallSlot');
+    if (!slot) return;
+    const state = window.TT2Shell && typeof window.TT2Shell.installState === 'function' ? window.TT2Shell.installState() : 'none';
+    let dismissed = false;
+    try { dismissed = localStorage.getItem(INSTALL_DISMISS_KEY) === '1'; } catch (e) { /* abaikan */ }
+    if (state === 'none' || dismissed) { slot.innerHTML = ''; return; }
+    const how = state === 'prompt'
+      ? '<button type="button" class="btn-small btn-primary" onclick="installFromCard()">Pasang</button>'
+      : '<span class="install-card-hint">Ketuk <strong>Bagikan</strong>, lalu <strong>Tambah ke Layar Utama</strong>.</span>';
+    slot.innerHTML = '<div class="card install-card" role="region" aria-label="Pasang di layar utama">' +
+      '<div class="card-title" style="font-size:16px;margin-bottom:6px;">📲 Pasang di layar utama</div>' +
+      '<p style="margin:0 0 10px;">Buka Teras Tower 2 langsung dari ikon di HP, tanpa mencari tautan lagi.</p>' +
+      '<div class="install-card-actions" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">' + how +
+        '<a class="footer-link" href="' + CARA_PASANG_URL + '" target="_blank" rel="noopener">Cara pasang</a>' +
+        '<button type="button" class="btn-small" onclick="dismissInstallCard()">Nanti saja</button>' +
+      '</div></div>';
+  }
+  function installFromCard() {
+    if (window.TT2Shell && typeof window.TT2Shell.promptInstall === 'function') window.TT2Shell.promptInstall();
+  }
+  function dismissInstallCard() {
+    try { localStorage.setItem(INSTALL_DISMISS_KEY, '1'); } catch (e) { /* abaikan */ }
+    renderInstallCard();
   }
 
   function stopHomeClock() {
@@ -2989,7 +3065,8 @@
     runServerWithLoader()
       .withSuccessHandler(buildKepuasanBox)
       .withFailureHandler(function(err) {
-        document.getElementById('kepuasanBox').innerHTML = '<div class="kepuasan-error">Gagal memuat data kepuasan</div>';
+        const box = document.getElementById('kepuasanBox');
+        if (box) box.innerHTML = '<div class="kepuasan-error">Gagal memuat data kepuasan</div>';
       })
       .getRekapKepuasan();
   }
@@ -3048,7 +3125,9 @@
       '</div>' +
     '</div>';
 
-    document.getElementById('kepuasanBox').innerHTML = html;
+    const kepuasanBox = document.getElementById('kepuasanBox');
+    if (!kepuasanBox) return; // v21: halaman sudah berganti (mis. langsung ke formulir) sebelum data tiba
+    kepuasanBox.innerHTML = html;
   }
 
   // ===================================================================
@@ -3304,6 +3383,7 @@
 
     const html = getTopBar('Aspirasi') +
       '<div class="greeting-title">Selamat ' + sapaan + ', ' + namaDisplay + ' 👋</div>' +
+      '<p class="scope-note">Aspirasi diterima Koordinator Tower 2 WAP (Paguyuban), <strong>bukan langsung ke Tenant Relation WAP</strong>. Urusan yang harus ditangani Tenant Relation, laporkan juga langsung ke sana.</p>' +
       '<div class="greeting-subtitle">Mau mengajukan aspirasi apa?</div>' +
 
       '<section class="reporter-card" aria-label="Data pelapor">' +
@@ -3502,9 +3582,10 @@
   }
 
   function onSubmitSuccess(result) {
-    if (!result.success) { showAppNotice('Gagal menyimpan: ' + result.message); document.getElementById('btnSubmit').disabled = false; document.getElementById('btnSubmit').innerText = 'Simpan'; return; }
+    const btn = document.getElementById('btnSubmit');
+    if (!result.success) { showAppNotice('Gagal menyimpan: ' + result.message); if (btn) { btn.disabled = false; btn.innerText = 'Simpan'; } return; }
     showAppNotice('Terima kasih atas aspirasi yang diberikan. Seluruh aspirasi akan ditindaklanjuti dengan memegang teguh prinsip kerahasiaan data dan informasi.');
-    buildFormHTML();
+    if (btn) buildFormHTML(); // bila sudah pindah halaman, jangan timpa halaman itu
   }
 
   // ===================================================================
@@ -3808,7 +3889,7 @@
         content.innerHTML = getTopBar(title) + '<div class="empty-state">Gagal memuat data.</div>' + getCopyrightFooter();
         console.error(err);
       })
-      .getKontakData();
+      .getKontakData(currentUser && currentUser.sessionToken);
   }
 
   var kontakModalData = [];
@@ -5206,11 +5287,23 @@
         '<div class="field"><label>Nomor WhatsApp</label><input type="text" id="editWA" value="' + escapeAttr(currentUser.nomorWhatsApp || '') + '"></div>' +
       '</div>' + wismaHtml +
       '<button class="btn-primary" onclick="updateProfil()" style="margin-top:8px;">Simpan Perubahan</button>' +
+      (isResident ? launchPrefCardHTML() : '') +
       (isResident ? deleteAccountCardHTML() : '') +
       getCopyrightFooter();
     document.getElementById('pageContent').innerHTML = html;
 
     if (isBAST) populateFloorUnit8O('edit', currentUser.lantai, currentUser.unit);
+  }
+
+  // v21: pengaturan "buka langsung ke formulir aspirasi" (tersimpan di perangkat ini saja).
+  function launchPrefCardHTML() {
+    return '<div class="card" id="launchPrefCard">' +
+      '<div class="card-title" style="font-size:16px;margin-bottom:8px;">⚡ Saat aplikasi dibuka</div>' +
+      '<label class="launch-pref-row" for="launchPrefToggle" style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;">' +
+        '<input type="checkbox" id="launchPrefToggle" style="margin-top:4px;"' + (getLaunchPref() ? ' checked' : '') + ' onchange="setLaunchPref(this.checked)">' +
+        '<span>Langsung buka formulir aspirasi<br><small style="color:var(--color-text-muted);">Berlaku di HP ini. Beranda tetap bisa dibuka lewat tombol Kembali.</small></span>' +
+      '</label>' +
+    '</div>';
   }
 
   // v18: hapus akun mandiri (syarat Google Play).

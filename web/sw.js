@@ -21,8 +21,13 @@ self.addEventListener('fetch', function (event) {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  // Halaman: coba jaringan dulu (agar versi baru cepat terpakai), cadangan dari cache.
+  // Halaman aplikasi (akar atau index.html, boleh dengan ?aksi=...): coba jaringan dulu
+  // (agar versi baru cepat terpakai), cadangan dari cache. Halaman lain di domain yang sama
+  // (kebijakan-privasi.html, hapus-akun.html, cara-pasang.html) dibiarkan lewat apa adanya;
+  // jika tidak, isinya akan menimpa cache kerangka aplikasi.
+  const scopePath = new URL('./', self.registration.scope).pathname;
   if (request.mode === 'navigate') {
+    if (url.pathname !== scopePath && url.pathname !== scopePath + 'index.html') return;
     event.respondWith(fetch(request).then(function (response) {
       const copy = response.clone();
       caches.open(CACHE).then(function (cache) { cache.put('./', copy); });

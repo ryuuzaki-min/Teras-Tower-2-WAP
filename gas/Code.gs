@@ -1,5 +1,5 @@
 // ===================================================================
-// TERAS TOWER 2 - Backend Apps Script (v20 - AGENDA BERULANG & PENGINGAT H-1; v19 - PAPAN TINDAK LANJUT, DINDING APRESIASI, RETENSI DATA, PRIVASI)
+// TERAS TOWER 2 - Backend Apps Script (v22 - TAUTAN VERSI HP & PENEGASAN CAKUPAN TOWER 2; v21 - CARA PASANG & LANGSUNG LAPOR; v20 - AGENDA BERULANG & PENGINGAT H-1; v19 - PAPAN TINDAK LANJUT, DINDING APRESIASI, RETENSI DATA, PRIVASI)
 // ===================================================================
 
 // SUPER ADMIN CREDENTIALS
@@ -3484,10 +3484,18 @@ function testKoneksi_() {
   Logger.log(getSheetData_(SHEET_KEPUASAN));
 }
 
-function getKontakData() {
+// v22: daftar kontak hanya untuk yang sudah masuk. APK lama (tanpa token) tetap diberi nomor
+// darurat layanan umum (kode pendek seperti 110/112/119) agar tidak kosong saat genting.
+function getKontakData(sessionToken) {
+  if (sessionToken) {
+    requireSession_(sessionToken, ['resident', 'admin', 'super_admin']);
+    return { nomorPenting: getNomorPentingData_(), nomorDarurat: getNomorDaruratData_() };
+  }
   return {
-    nomorPenting: getNomorPentingData_(),
-    nomorDarurat: getNomorDaruratData_()
+    nomorPenting: [],
+    nomorDarurat: getNomorDaruratData_().filter(function (row) {
+      return /^\d{3,4}$/.test(String(row.Nomor || '').trim());
+    })
   };
 }
 
@@ -4950,7 +4958,20 @@ const FAQ_V20_ADDITIONS = [
   ['Kalender Kerja', 'admin', 'Bagaimana membuat agenda berulang?', 'Di Kelola Agenda, buat agenda seperti biasa lalu pilih "Ulangi" setiap minggu atau setiap bulan dan isi tanggal akhirnya (paling lama 1 tahun). Agenda bulanan pada tanggal 29–31 dilewati di bulan yang tidak punya tanggal itu. Mengubah atau mengarsipkan agenda berulang berlaku untuk seluruh seri.']
 ];
 Array.prototype.push.apply(FAQ_DEFAULTS, FAQ_V20_ADDITIONS);
-const FAQ_MIGRATIONS = [['FAQ_V19', 'V19', FAQ_V19_ADDITIONS], ['FAQ_V20', 'V20', FAQ_V20_ADDITIONS]];
+// v21: memasang aplikasi dan membuka langsung ke formulir aspirasi (Script Property FAQ_V21=1).
+const FAQ_V21_ADDITIONS = [
+  ['Memasang aplikasi', 'warga', 'Mengapa muncul peringatan "file mungkin berbahaya" saat memasang?', 'Aplikasi dipasang langsung dari luar toko aplikasi dan pengembangnya belum terdaftar di Google, sehingga Chrome dan Play Protect memberi peringatan. Ini bukan tanda aplikasinya bermasalah. Ketuk "Tetap unduh", lalu "Detail lainnya" → "Tetap instal". Jangan mematikan Play Protect. Panduan lengkap ada di halaman Cara pasang: https://ryuuzaki-min.github.io/Teras-Tower-2-WAP/cara-pasang.html'],
+  ['Memasang aplikasi', 'warga', 'Bisakah dipasang tanpa APK?', 'Bisa. Buka versi web di Chrome lalu ketuk menu ⋮ → "Instal aplikasi" atau "Tambahkan ke layar utama". Di iPhone (Safari) ketuk "Bagikan" → "Tambah ke Layar Utama". Cara ini tidak memunculkan peringatan apa pun.'],
+  ['Memasang aplikasi', 'warga', 'Bagaimana agar aplikasi langsung membuka formulir aspirasi?', 'Buka Menu → Profil Saya, lalu aktifkan "Langsung buka formulir aspirasi". Pengaturan ini berlaku di HP yang Anda pakai. Pada versi yang dipasang dari peramban, tekan lama ikon aplikasi lalu pilih "Sampaikan Aspirasi".']
+];
+Array.prototype.push.apply(FAQ_DEFAULTS, FAQ_V21_ADDITIONS);
+// v22: cakupan aplikasi (Script Property FAQ_V22=1).
+const FAQ_V22_ADDITIONS = [
+  ['Mengenal aplikasi', 'warga', 'Apakah aplikasi ini terhubung ke Tenant Relation WAP?', 'Tidak secara langsung. Aplikasi ini tidak terhubung langsung ke Tenant Relation WAP, hanya ke Paguyuban yang diwakili Koordinator Tower 2 WAP. Untuk urusan yang harus ditangani Tenant Relation, laporkan juga langsung ke sana.'],
+  ['Mengenal aplikasi', 'warga', 'Siapa yang boleh memakai aplikasi ini?', 'Untuk penghuni, pengunjung, pengelola, dan siapa pun yang pernah berada di Tower 2 Wisma Atlet Pademangan. Masukan dari mereka semua diterima; saat mendaftar, pilih status yang sesuai.']
+];
+Array.prototype.push.apply(FAQ_DEFAULTS, FAQ_V22_ADDITIONS);
+const FAQ_MIGRATIONS = [['FAQ_V19', 'V19', FAQ_V19_ADDITIONS], ['FAQ_V20', 'V20', FAQ_V20_ADDITIONS], ['FAQ_V21', 'V21', FAQ_V21_ADDITIONS], ['FAQ_V22', 'V22', FAQ_V22_ADDITIONS]];
 function faqMigrationPending_(props) {
   return FAQ_MIGRATIONS.some(function (m) { return props.getProperty(m[0]) !== '1'; });
 }

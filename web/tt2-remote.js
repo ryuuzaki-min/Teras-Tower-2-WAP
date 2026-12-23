@@ -38,7 +38,12 @@
     getRekapKepuasan: true
   };
 
-  function offlineKey(fn, args) { return OFFLINE_PREFIX + fn + ':' + JSON.stringify(args || []); }
+  function offlineKey(fn, args) {
+    // v22: getKontakData kini membawa token sesi; token tidak boleh ikut ke kunci penyimpanan
+    // (dan data offline tetap terbaca setelah login ulang).
+    if (fn === 'getKontakData') args = [];
+    return OFFLINE_PREFIX + fn + ':' + JSON.stringify(args || []);
+  }
   function saveOffline(fn, args, result) {
     if (!OFFLINE_CACHEABLE[fn]) return;
     try { localStorage.setItem(offlineKey(fn, args), JSON.stringify({ savedAt: Date.now(), result: result })); } catch (ignore) {}

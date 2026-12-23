@@ -258,6 +258,31 @@
   }
   if (isNative) setupPushListeners();
 
+  // -----------------------------------------------------------------
+  // v21: pasang ke layar utama (PWA). Chrome/Android mengirim beforeinstallprompt;
+  // iPhone (Safari) tidak punya tombol pasang, jadi hanya diberi petunjuk.
+  // -----------------------------------------------------------------
+  var installEvent = null;
+  function isStandaloneDisplay() {
+    try {
+      return !!((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true);
+    } catch (e) { return false; }
+  }
+  function isIosSafari() {
+    var ua = String(navigator.userAgent || '');
+    var ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    return ios && /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua);
+  }
+  function refreshInstallCard() { if (typeof window.renderInstallCard === 'function') window.renderInstallCard(); }
+  if (!isNative) {
+    window.addEventListener('beforeinstallprompt', function (event) {
+      event.preventDefault();
+      installEvent = event;
+      refreshInstallCard();
+    });
+    window.addEventListener('appinstalled', function () { installEvent = null; refreshInstallCard(); });
+  }
+
   window.TT2Shell = {
     isNative: isNative,
     platform: platform,
@@ -271,6 +296,19 @@
       if (!isNative || !push.token || !window.TT2Remote) return Promise.resolve();
       return window.TT2Remote.call('unregisterPushToken', [{ sessionToken: sessionToken, token: push.token }])
         .then(function () {}, function () {});
+    },
+    // 'prompt' = tombol Pasang bisa dipakai; 'ios' = beri petunjuk Bagikan → Layar Utama; 'none' = jangan tampilkan.
+    installState: function () {
+      if (isNative || isStandaloneDisplay() || location.protocol !== 'https:') return 'none';
+      if (installEvent) return 'prompt';
+      return isIosSafari() ? 'ios' : 'none';
+    },
+    promptInstall: function () {
+      var ev = installEvent;
+      if (!ev || typeof ev.prompt !== 'function') return;
+      installEvent = null;
+      ev.prompt();
+      Promise.resolve(ev.userChoice).then(refreshInstallCard, refreshInstallCard);
     },
     exitApp: function () {
       var appPlugin = plugin('App');
