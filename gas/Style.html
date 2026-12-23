@@ -392,8 +392,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 14px 0 16px;
-    margin-bottom: 4px;
+    padding: 0 0 8px;
   }
   .top-bar-back {
     display: flex;
@@ -407,16 +406,6 @@
     cursor: pointer;
     padding: 4px 8px 4px 0;
   }
-  .top-bar-home {
-    background: none;
-    border: none;
-    font-size: 20px;
-    cursor: pointer;
-    padding: 4px;
-    opacity: 0.7;
-    transition: opacity 0.2s;
-  }
-  .top-bar-home:hover { opacity: 1; }
 
   .field { margin-bottom: 18px; }
   .field label {
@@ -618,6 +607,9 @@
   .btn-danger-outline { width: 100%; padding: 10px; background: transparent; color: var(--color-danger); border: 1.5px solid var(--color-danger); border-radius: 8px; font-size: 14px; font-weight: 700; cursor: pointer; }
   .btn-danger-outline:focus-visible, .danger-zone .btn-danger:focus-visible { outline: 3px solid var(--color-danger-border); outline-offset: 2px; }
 
+  /* Warna dasar bila tidak ada varian; :where agar varian mana pun tetap menang. */
+  :where(.btn-small) { background: var(--color-pastel-200); color: var(--color-primary-deep); }
+  :where(a) { color: var(--color-primary-deep); }
   .btn-small {
     padding: 4px 10px;
     font-size: 11px;
@@ -692,7 +684,6 @@
   .card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
   .card-title { font-weight: 700; font-size: 14px; color: var(--color-text-strong); }
   .card-date { font-size: 11px; color: var(--color-text-muted); }
-  .update-meta { color: var(--color-primary-deep); margin-top: 2px; }
   .card-detail { font-size: 13px; color: var(--color-text-strong); margin: 6px 0; }
   .badge {
     display: inline-block;
@@ -734,49 +725,6 @@
     transition: background 0.2s;
   }
   .wa-icon-link:hover { background: #e0e0e0; }
-
-  .emergency-card {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 16px;
-    background: var(--color-pastel-100);
-    border: 1px solid var(--color-pastel-300);
-    border-radius: 12px;
-    margin-bottom: 12px;
-    cursor: pointer;
-    transition: all 0.2s;
-  }
-  .emergency-card:hover {
-    background: var(--color-pastel-200);
-    transform: translateY(-1px);
-  }
-  .emergency-card:active { transform: translateY(0); }
-  .emergency-icon {
-    font-size: 28px;
-    width: 48px;
-    height: 48px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--color-white);
-    border-radius: 12px;
-    border: 1px solid var(--color-pastel-300);
-  }
-  .emergency-info { flex: 1; }
-  .emergency-title {
-    font-size: 14px;
-    font-weight: 700;
-    color: var(--color-primary-deep);
-    margin-bottom: 2px;
-  }
-  .emergency-number { font-size: 13px; color: var(--color-text); }
-  .emergency-call {
-    font-size: 24px;
-    padding: 8px;
-    background: var(--color-success-bg);
-    border-radius: 50%;
-  }
 
   .beranda-container {
     display: flex;
@@ -870,14 +818,11 @@
     font-weight: 700;
     color: var(--color-primary-deep);
   }
-  .user-menu-intro { margin: -6px 2px 0; color: var(--color-text-muted); font-size: 13px; }
   .user-menu-grid { padding: 16px 0 24px; }
   .user-menu-card { position: relative; z-index: 0; min-height: 92px; padding: 12px 8px; }
   .user-menu-card:hover, .user-menu-card:focus-visible { z-index: 3; }
   .user-menu-card .beranda-card-icon { margin-bottom: 6px; font-size: 25px; }
   .user-menu-card .beranda-card-title { font-size: 12px; }
-  .user-menu-card-detail { display: none; position: absolute; top: calc(100% - 4px); left: 4px; right: 4px; padding: 8px 9px; border: 1px solid var(--color-pastel-300); border-radius: 9px; background: var(--color-surface); box-shadow: 0 6px 16px rgba(0,0,0,.13); color: var(--color-text-muted); font-size: 11px; line-height: 1.35; text-align: left; }
-  .user-menu-card:hover .user-menu-card-detail, .user-menu-card:focus-visible .user-menu-card-detail { display: block; }
 
   .copyright-footer {
     display: flex;
@@ -895,13 +840,6 @@
   .footer-link { color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
   .version-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px 2px 3px; border-radius: 999px; background: var(--color-pastel-100, #eef6f2); border: 1px solid var(--color-pastel-300); color: var(--color-primary-deep); font-weight: 700; letter-spacing: .2px; font-variant-numeric: tabular-nums; }
   .version-pill-kind { padding: 1px 6px; border-radius: 999px; background: var(--color-primary-deep); color: #fff; font-size: 10px; letter-spacing: .4px; }
-
-  .feedback-history-title {
-    margin: 20px 0 8px;
-    color: var(--color-primary-deep);
-    font-size: 14px;
-    font-weight: 700;
-  }
   .feedback-history-item {
     border-top: 1px solid var(--color-pastel-300);
     padding: 10px 0;
@@ -952,12 +890,9 @@
   .admin-stat strong { display: block; font-size: 18px; color: var(--color-primary-deep); }
   .admin-stat span { display: block; margin-top: 2px; font-size: var(--fs-2xs); color: var(--color-text-muted); }
   .admin-stat-warning { background: var(--color-warning-bg); border-color: var(--color-warning-border); }
-  .admin-stat-success { background: var(--color-success-bg); border-color: var(--color-success-border); }
   .admin-stat-danger { background: var(--color-danger-bg); border-color: var(--color-danger-border); }
   .admin-stat-warning strong { color: var(--color-warning); }
-  .admin-stat-success strong { color: var(--color-success); }
   .admin-stat-danger strong { color: var(--color-danger); }
-  .diagnostic-note { font-size: 12px; color: var(--color-text-muted); margin-bottom: 12px; line-height: 1.5; }
   .diagnostic-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 12px; }
   .diagnostic-actions { display: flex; gap: 6px; margin-bottom: 12px; }
   .diagnostic-actions select { flex: 1; min-width: 0; padding: 7px 8px; border: 1px solid var(--color-pastel-300); border-radius: 7px; background: var(--color-white); font-size: 11px; }
@@ -1348,22 +1283,6 @@
   }
 
   /* ADMIN GRID - smaller cards */
-  .beranda-grid-admin {
-    grid-template-columns: 1fr 1fr 1fr;
-    gap: 8px;
-    padding: 16px;
-  }
-  .beranda-grid-admin .beranda-card {
-    padding: 14px 6px;
-    border-radius: 10px;
-  }
-  .beranda-grid-admin .beranda-card-icon {
-    font-size: 22px;
-    margin-bottom: 6px;
-  }
-  .beranda-grid-admin .beranda-card-title {
-    font-size: var(--fs-xs);
-  }
 
   /* BANNER CAROUSEL (Beranda) */
   .banner-carousel {
@@ -1554,7 +1473,6 @@
     .nav-btn small { font-size: 14px; }
     .nav-btn-center .nav-fab span { font-size: 37px; }
     .top-bar-back { font-size: 16px; }
-    .top-bar-home { font-size: 23px; }
     .field label { font-size: 15px; }
     .field input[type="text"],
   .field input[type="email"],
@@ -1580,10 +1498,6 @@
     .notification-badge { font-size: 12px; }
     .empty-state { font-size: 15px; }
     .spinner { font-size: 15px; }
-    .emergency-icon { font-size: 32px; }
-    .emergency-title { font-size: 16px; }
-    .emergency-number { font-size: 15px; }
-    .emergency-call { font-size: 28px; }
     .beranda-sapaan { font-size: 32px; }
     .beranda-nama { font-size: 21px; }
     .beranda-role { font-size: 14px; }
@@ -1595,7 +1509,6 @@
   .admin-summary-strip { font-size: 14px; }
     .admin-stat strong { font-size: 21px; }
     .admin-stat span { font-size: var(--fs-xs); }
-    .diagnostic-note { font-size: 14px; }
     .diagnostic-actions select { font-size: 13px; }
     .diagnostic-error-top { font-size: 14px; }
     .diagnostic-error-top span { font-size: 12px; }
@@ -1621,8 +1534,6 @@
     .kepuasan-card-locked { font-size: 14px; }
     .kepuasan-slider-labels { font-size: 12px; }
     .kepuasan-slider-value { font-size: 15px; }
-    .beranda-grid-admin .beranda-card-icon { font-size: 25px; }
-    .beranda-grid-admin .beranda-card-title { font-size: 12px; }
     .banner-admin-body input[type="text"] { font-size: 14px; }
     .banner-admin-active { font-size: 14px; }
     .banner-admin-actions button { font-size: 15px; }
@@ -1720,60 +1631,21 @@
 
 
   /* Jelajah Sekitar — no-key Google Maps link workflow */
-  .jelajah-info { display:flex; align-items:flex-start; gap:10px; margin:0 0 14px; padding:12px 14px; border:1px solid var(--color-pastel-300); border-radius:12px; background:var(--color-pastel-100); color:var(--color-text); font-size:12px; line-height:1.5; }
-  .jelajah-info span:first-child { font-size:18px; line-height:1; }
   .jelajah-tabs { display:flex; gap:8px; margin:0 0 16px; padding:0 0 4px; overflow-x:auto; }
   .jelajah-tab { flex:1 0 auto; min-height:42px; padding:10px 15px; border:1px solid var(--color-pastel-300); border-radius:999px; background:var(--color-surface); color:var(--color-primary-deep); font:inherit; font-size:13px; font-weight:700; cursor:pointer; transition:background .16s ease,color .16s ease,border-color .16s ease; }
   .jelajah-tab.active { border-color:var(--color-primary); background:var(--color-primary-strong); color:var(--color-surface); }
-  .jelajah-tab:focus-visible,.jelajah-map-link:focus-visible { outline:2px solid var(--color-primary-deep); outline-offset:2px; }
-  .jelajah-form-card { padding:20px; }
-  .jelajah-form-card input[type="url"] { width:100%; padding:10px 12px; border:1px solid var(--color-pastel-300); background:var(--color-pastel-100); border-radius:8px; font:inherit; font-size:14px; }
-  .jelajah-form-card input[type="url"]:focus { outline:none; border-color:var(--color-primary); background:var(--color-surface); }
-  .jelajah-form-card h2 { margin:0 0 6px; color:var(--color-primary-deep); font-size:17px; }
-  .jelajah-search-tools { display:grid; grid-template-columns:minmax(160px, .7fr) minmax(200px, 1.3fr); gap:8px; align-items:center; margin:0 0 14px; }
-  .jelajah-search-tools label { color:var(--color-primary-deep); font-size:12px; font-weight:700; }
-  .jelajah-search-tools input[type="search"] { grid-column:1 / -1; }
-  .jelajah-search-tools select,.jelajah-search-tools input { width:100%; min-height:42px; padding:9px 11px; border:1px solid var(--color-pastel-300); border-radius:9px; background:var(--color-surface); color:var(--color-text-strong); font:inherit; font-size:13px; }
-  .jelajah-results-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; align-items:stretch; }
-  .jelajah-result-count { margin:0 0 9px; color:var(--color-text-muted); font-size:12px; }
-  .jelajah-result-card-clickable { display:flex; flex-direction:column; min-width:0; margin:0; cursor:pointer; transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease; }
-  .jelajah-result-card-clickable:hover { transform:translateY(-2px); border-color:var(--color-primary-soft); box-shadow:0 8px 20px rgba(23,88,77,.12); }
-  .jelajah-result-card-clickable:focus-visible { outline:3px solid rgba(19,190,151,.45); outline-offset:2px; }
-  .jelajah-result-card-clickable h3 { overflow-wrap:anywhere; }
+  .jelajah-tab:focus-visible { outline:2px solid var(--color-primary-deep); outline-offset:2px; }
   .jelajah-card-hint { margin-top:auto; padding-top:12px; color:var(--color-primary-deep); font-size:11px; font-weight:700; }
-  .jelajah-result-card { margin:0 0 11px; padding:16px; border:1px solid var(--color-border); border-radius:13px; box-shadow:0 3px 12px rgba(23,88,77,.05); }
-  .jelajah-result-heading { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:7px; }
-  .jelajah-category-chip { display:inline-flex; align-items:center; padding:4px 9px; border-radius:999px; background:var(--color-pastel-200); color:var(--color-primary-deep); font-size: var(--fs-xs); font-weight:700; }
-  .jelajah-type { color:var(--color-text-muted); font-size:11px; font-weight:600; }
-  .jelajah-result-card h3 { margin:0 0 6px; color:var(--color-text-strong); font-size:16px; line-height:1.35; overflow-wrap:anywhere; }
-  .jelajah-address,.jelajah-details { margin:5px 0; color:var(--color-text); font-size:12px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
-  .jelajah-result-meta { margin:10px 0 12px; color:var(--color-text-muted); font-size: var(--fs-xs); }
-  .jelajah-map-link { display:inline-flex; align-items:center; justify-content:center; min-height:36px; padding:8px 12px; border:1px solid var(--color-pastel-300); border-radius:9px; background:var(--color-surface); color:var(--color-primary-deep); font-size:12px; font-weight:700; text-decoration:none; }
-  .jelajah-map-link:hover { border-color:var(--color-primary); background:var(--color-pastel-100); text-decoration:none; }
-  .jelajah-invalid-link { color:var(--color-danger); font-size:11px; }
   @media (max-width:600px) {
     .jelajah-tabs { gap:6px; }
     .jelajah-tab { padding:9px 11px; font-size:12px; }
-    .jelajah-form-card { padding:15px; }
-    .jelajah-search-tools { grid-template-columns:1fr; gap:6px; }
-    .jelajah-search-tools label { margin-top:4px; }
-    .jelajah-result-card { padding:14px; }
-    .jelajah-results-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); gap:9px; }
   }
 
   /* Jelajah: ratings, comments, verification and separate admin tools */
   .jelajah-stars { color:var(--color-warning-accent); letter-spacing:1px; white-space:nowrap; }
   .jelajah-stars-empty { color:var(--color-border); }
-  .jelajah-rating-summary { display:flex; align-items:center; gap:7px; margin:9px 0; font-size:12px; }
-  .jelajah-rating-summary strong { color:var(--color-text-strong); font-size:14px; }
-  .jelajah-rating-summary span:last-child,.jelajah-unrated { color:var(--color-text-muted); font-size:11px; }
-  .jelajah-feature-comment { margin:9px 0; padding:8px 10px; border-left:3px solid var(--color-primary-soft); border-radius:0 8px 8px 0; background:var(--color-pastel-100); color:var(--color-text); font-size:11px; line-height:1.45; }
   .jelajah-tags { display:flex; flex-wrap:wrap; gap:5px; margin:6px 0; }
   .jelajah-tag { display:inline-flex; align-items:center; padding:3px 8px; border-radius:999px; background:var(--color-surface-muted); color:var(--color-text); font-size: var(--fs-xs); }
-  .jelajah-verified { margin-left:auto; padding:4px 8px; border-radius:999px; background:var(--color-success-bg); color:var(--color-success); font-size: var(--fs-xs); font-weight:700; }
-  .jelajah-result-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:11px; }
-  .jelajah-detail-button { min-height:36px; padding:8px 12px; border:1px solid var(--color-pastel-300); border-radius:9px; background:var(--color-pastel-200); color:var(--color-primary-deep); font-size:12px; font-weight:700; cursor:pointer; }
-  .jelajah-detail-button:hover { border-color:var(--color-primary); }
   .jelajah-modal-overlay { position:fixed; inset:0; z-index:3100; display:flex; align-items:center; justify-content:center; padding:16px; background:rgba(18,39,44,.58); }
   .jelajah-modal { width:min(100%,620px); max-height:min(90vh,850px); overflow:auto; border-radius:16px; background:var(--color-surface); box-shadow:0 18px 60px rgba(0,0,0,.28); }
   .jelajah-modal-header { position:sticky; top:0; z-index:1; display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:16px 18px; border-bottom:1px solid var(--color-surface-muted); background:rgba(255,255,255,.97); }
@@ -1782,10 +1654,6 @@
   .jelajah-modal-close { flex:0 0 auto; width:36px; height:36px; border:0; border-radius:50%; background:var(--color-surface-muted); color:var(--color-text); font-size:24px; line-height:1; cursor:pointer; }
   .jelajah-modal-content { padding:16px 18px 20px; color:var(--color-text); font-size:13px; }
   .jelajah-modal-content > p { margin:8px 0; line-height:1.55; overflow-wrap:anywhere; }
-  .jelajah-modal-description { white-space:pre-wrap; }
-  .jelajah-modal-rating { display:flex; align-items:center; gap:9px; margin:14px 0; padding:12px; border-radius:10px; background:var(--color-warning-bg); }
-  .jelajah-modal-rating strong { color:var(--color-text-strong); font-size:19px; }
-  .jelajah-modal-rating span { color:var(--color-text-muted); font-size:11px; }
   .jelajah-modal-content h3 { margin:16px 0 8px; color:var(--color-text-strong); font-size:14px; }
   .jelajah-comments-list { display:grid; gap:8px; }
   .jelajah-comment { padding:11px 12px; border:1px solid var(--color-surface-muted); border-radius:10px; background:var(--color-success-bg); }
@@ -1810,6 +1678,8 @@
   .jelajah-admin-table td small,.jelajah-admin-table td div { display:block; margin-top:4px; color:var(--color-text-muted); line-height:1.4; }
   .jelajah-admin-actions { min-width:125px; }
   .jelajah-admin-actions button { display:block; margin:0 0 6px; white-space:nowrap; }
+  div.jelajah-admin-actions { display:flex; flex-wrap:wrap; gap:0 8px; }
+  td div.jelajah-admin-actions { display:block; }
   .jelajah-status { display:inline-block; padding:4px 7px; border-radius:999px; font-size: var(--fs-2xs); font-weight:700; white-space:nowrap; }
   .jelajah-status.verified { background:var(--color-success-bg); color:var(--color-success); }
   .jelajah-status.pending { background:var(--color-warning-bg); color:var(--color-warning); }
@@ -1819,27 +1689,14 @@
   .jelajah-admin-row-deleted td { color:var(--color-text-muted); }
   .jelajah-admin-actions .jelajah-restore-button { border:1px solid var(--color-success-border); background:var(--color-success-bg); color:var(--color-success); }
   .jelajah-admin-actions .jelajah-delete-button { border:1px solid var(--color-danger-border); background:var(--color-danger-bg); color:var(--color-danger); }
-  .jelajah-catalog-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
-  .jelajah-catalog-form { padding:15px; }
-  .jelajah-catalog-form h3,.jelajah-catalog-title { margin:0 0 12px; color:var(--color-text-strong); font-size:14px; }
+  .jelajah-catalog-title { margin:0 0 12px; color:var(--color-text-strong); font-size:14px; }
   .jelajah-catalog-list { display:grid; gap:7px; }
-  .jelajah-catalog-row { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; padding:11px 12px; border:1px solid var(--color-border); border-radius:10px; background:var(--color-surface); color:var(--color-text); font-size:12px; }
-  .jelajah-catalog-row > span { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:5px; }
-  .jelajah-catalog-row small { color:var(--color-text-muted); font-size: var(--fs-xs); }
   .jelajah-catalog-title { margin-top:18px; }
   @media (max-width:600px) {
-    .jelajah-search-tools { grid-template-columns:1fr; gap:6px; }
-    .jelajah-search-tools label { margin-top:4px; }
     .jelajah-modal-overlay { align-items:flex-end; padding:0; }
     .jelajah-modal { width:100%; max-height:92vh; border-radius:16px 16px 0 0; }
     .jelajah-modal-header,.jelajah-modal-content { padding-left:14px; padding-right:14px; }
-    .jelajah-catalog-grid { grid-template-columns:1fr; }
-    .jelajah-catalog-row { flex-direction:column; }
-    .jelajah-catalog-row > span { justify-content:flex-start; }
-    .jelajah-result-actions > * { flex:1 1 auto; text-align:center; }
   }
-
-  .jelajah-add-category-only { max-width:520px; margin:0 0 16px; }
   .jelajah-category-editor { padding:12px; border:1px solid var(--color-border); border-radius:11px; background:var(--color-surface); }
   .jelajah-category-editor-header { display:flex; align-items:center; justify-content:space-between; gap:10px; color:var(--color-text); font-size:12px; }
   .jelajah-category-editor-header button { flex:0 0 auto; }
@@ -1857,60 +1714,14 @@
     .jelajah-category-editor-header { align-items:flex-start; }
     .jelajah-inline-edit,.jelajah-type-edit-row { align-items:stretch; flex-direction:column; }
     .jelajah-inline-edit .btn-small,.jelajah-type-edit-row .btn-small { width:100%; }
-    .jelajah-add-category-only { max-width:none; }
   }
 
 
   /* Jelajah: preset category -> type -> results/form */
-  .jelajah-browse-screen,.jelajah-results-stage,.jelajah-form-stage { max-width:920px; margin:0 auto; }
-  .jelajah-browse-screen > h2 { margin:14px 0 4px; color:var(--color-text-strong); font-size:20px; }
-  .jelajah-browse-screen > .input-hint { margin:0 0 14px; }
-  .jelajah-category-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:12px; margin:14px 0 22px; }
-  .jelajah-category-tile,.jelajah-type-tile { display:flex; min-width:0; min-height:138px; flex-direction:column; align-items:center; justify-content:center; gap:7px; padding:14px 10px; border:1px solid var(--color-border); border-radius:15px; background:linear-gradient(160deg,var(--color-surface) 10%,var(--color-pastel-100) 100%); color:var(--color-text-strong); text-align:center; cursor:pointer; box-shadow:0 4px 13px rgba(24,74,72,.05); transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease; }
-  .jelajah-category-tile:hover,.jelajah-type-tile:hover { transform:translateY(-2px); border-color:var(--color-primary-soft); box-shadow:0 9px 19px rgba(24,74,72,.1); }
-  .jelajah-category-tile strong,.jelajah-type-tile strong { font-size:12px; line-height:1.35; }
-  .jelajah-category-tile small { color:var(--color-text-muted); font-size: var(--fs-xs); }
-  .jelajah-tile-icon { display:flex; width:62px; height:62px; flex:0 0 auto; align-items:center; justify-content:center; border-radius:50%; background:var(--color-pastel-200); font-size:32px; box-shadow:inset 0 0 0 1px rgba(50,160,134,.08); }
-  .jelajah-selected-heading { display:flex; align-items:center; gap:11px; margin:12px 0 16px; }
-  .jelajah-selected-heading .jelajah-tile-icon { width:50px; height:50px; font-size:26px; }
-  .jelajah-selected-heading h2 { margin:0; color:var(--color-text-strong); font-size:19px; }
-  .jelajah-selected-heading .input-hint { margin:3px 0 0; }
-  .jelajah-type-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin:12px 0 20px; }
-  .jelajah-type-tile { min-height:120px; border-radius:14px; }
-  .jelajah-type-tile .jelajah-tile-icon { width:52px; height:52px; font-size:27px; }
-  .jelajah-back-button { min-height:34px; padding:7px 11px; border:1px solid var(--color-border); border-radius:999px; background:var(--color-surface); color:var(--color-primary-deep); font-size:11px; font-weight:700; cursor:pointer; }
-  .jelajah-back-button:hover { background:var(--color-pastel-100); border-color:var(--color-primary-soft); }
-  .jelajah-stage-nav { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 13px; }
-  .jelajah-selected-summary { display:flex; align-items:center; gap:11px; margin:10px 0 14px; padding:11px 13px; border:1px solid var(--color-border); border-radius:12px; background:var(--color-success-bg); }
-  .jelajah-selected-summary .jelajah-tile-icon { width:46px; height:46px; font-size:25px; }
-  .jelajah-selected-summary small,.jelajah-selected-summary strong { display:block; }
-  .jelajah-selected-summary small { margin-bottom:3px; color:var(--color-text-muted); font-size: var(--fs-xs); }
-  .jelajah-selected-summary strong { color:var(--color-text-strong); font-size:13px; }
-  .jelajah-selected-summary strong span { color:var(--color-text-muted); }
-  .jelajah-search-tools { display:block; margin:12px 0; padding:11px 12px; border:1px solid var(--color-border); border-radius:12px; background:var(--color-surface); }
-  .jelajah-search-tools label { display:block; margin:0 0 6px; color:var(--color-text); font-size:11px; font-weight:700; }
-  .jelajah-search-tools input[type="search"] { width:100%; min-height:42px; padding:10px 12px; border:1px solid var(--color-border); border-radius:9px; background:var(--color-pastel-100); color:var(--color-text-strong); font:inherit; font-size:13px; }
-  .jelajah-form-stage .jelajah-form-card { margin:0 0 20px; }
-  .jelajah-category-inline-icon { display:inline-flex; margin-right:4px; align-items:center; justify-content:center; font-size:12px; vertical-align:middle; }
   .jelajah-catalog-icon { display:inline-flex; width:30px; height:30px; align-items:center; justify-content:center; margin-right:8px; border-radius:50%; background:var(--color-pastel-200); font-size:18px; vertical-align:middle; }
-  .jelajah-icon-select { width:100%; min-height:39px; padding:7px 10px; border:1px solid var(--color-border); border-radius:8px; background:var(--color-surface); color:var(--color-text-strong); font:inherit; font-size:18px; }
-  @media (max-width:620px) {
-    .jelajah-category-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
-    .jelajah-category-tile { min-height:126px; }
-    .jelajah-type-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
-    .jelajah-type-tile { min-height:108px; }
-    .jelajah-browse-screen > h2 { font-size:18px; }
-  }
 
 
   /* Map destination as one large tap target (no duplicate small map buttons) */
-  .jelajah-map-preview-card { display:grid; grid-template-columns:54px minmax(0,1fr) 20px; gap:12px; align-items:center; min-height:82px; margin:12px 0 16px; padding:14px; border:1px solid var(--color-border); border-radius:14px; background:linear-gradient(120deg,var(--color-success-bg),var(--color-surface)); color:var(--color-text-strong); text-decoration:none; box-shadow:0 4px 15px rgba(36,88,78,.06); transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease; -webkit-tap-highlight-color:transparent; }
-  .jelajah-map-preview-card:hover,.jelajah-map-preview-card:focus-visible { transform:translateY(-1px); border-color:var(--color-primary-soft); box-shadow:0 8px 22px rgba(36,88,78,.13); outline:none; }
-  .jelajah-map-preview-icon { display:flex; width:50px; height:50px; align-items:center; justify-content:center; border-radius:13px; background:var(--color-success-bg); font-size:27px; }
-  .jelajah-map-preview-copy strong,.jelajah-map-preview-copy small { display:block; }
-  .jelajah-map-preview-copy strong { margin-bottom:4px; font-size:13px; }
-  .jelajah-map-preview-copy small { color:var(--color-text-muted); font-size: var(--fs-xs); line-height:1.45; }
-  .jelajah-map-preview-arrow { color:var(--color-primary-deep); font-size:22px; font-weight:800; }
   .jelajah-category-create-modal { max-width:480px; }
   .jelajah-category-create-modal .btn-primary { width:100%; margin-top:8px; }
   .jelajah-icon-input { display:block; width:100%; min-width:0; min-height:40px; padding:8px 10px; border:1px solid var(--color-border); border-radius:8px; background:var(--color-surface); color:var(--color-text-strong); font:inherit; font-size:18px; }
@@ -1925,8 +1736,6 @@
   .jelajah-category-editor-header strong { display:flex; align-items:center; min-width:0; overflow-wrap:anywhere; }
   .jelajah-category-card-actions { display:flex; flex:0 0 auto; align-items:center; gap:9px; }
   .jelajah-card-hint { color:var(--color-text-muted); font-size: var(--fs-2xs); }
-  .jelajah-delete-badge { display:inline-flex; width:30px; height:30px; flex:0 0 auto; align-items:center; justify-content:center; border:1px solid var(--color-danger-border); border-radius:50%; background:var(--color-danger-bg); color:var(--color-danger); font-size:20px; line-height:1; cursor:pointer; }
-  .jelajah-delete-badge:hover,.jelajah-delete-badge:focus-visible { border-color:var(--color-danger-border); background:var(--color-danger-bg); color:var(--color-danger); outline:none; }
   .jelajah-category-editor-body { cursor:default; }
   .jelajah-type-edit-fields { display:grid; flex:1 1 auto; min-width:0; grid-template-columns:1fr; gap:4px; }
   .jelajah-type-edit-actions { display:flex; flex:0 0 auto; align-items:center; gap:7px; }
@@ -1936,8 +1745,6 @@
   .jelajah-add-type-inline { padding:12px; border:1px dashed var(--color-border); border-radius:10px; background:var(--color-pastel-100); }
   .jelajah-add-type-inline .jelajah-icon-input { margin-top:4px; }
   @media (max-width:600px) {
-    .jelajah-map-preview-card { grid-template-columns:46px minmax(0,1fr) 16px; gap:9px; min-height:76px; padding:11px; }
-    .jelajah-map-preview-icon { width:44px; height:44px; font-size:24px; }
     .jelajah-card-hint { display:none; }
     .jelajah-category-card-actions { gap:5px; }
     .jelajah-type-edit-row { flex-direction:column; align-items:stretch; }
@@ -1957,11 +1764,6 @@
   .jelajah-inactive-help { padding:10px 12px; border:1px dashed var(--color-border); border-radius:9px; background:var(--color-warning-bg); color:var(--color-text); font-size:11px; line-height:1.5; }
   .jelajah-category-card-actions { flex-wrap:wrap; justify-content:flex-end; }
   @media (max-width:600px) { .jelajah-category-card-actions { gap:5px; } .jelajah-category-card-actions .jelajah-status-toggle { min-height:29px; padding:5px 8px; font-size: var(--fs-2xs); } }
-
-
-  .jelajah-category-tile.jelajah-tile-inactive,.jelajah-type-tile.jelajah-tile-inactive { border-style:dashed; border-color:var(--color-border); background:linear-gradient(160deg,var(--color-surface) 10%,var(--color-surface-muted) 100%); }
-  .jelajah-tile-inactive .jelajah-tile-icon { background:var(--color-surface-muted); filter:saturate(.65); }
-  .jelajah-tile-inactive small { color:var(--color-text); font-weight:700; }
  
   /* Kalender Kerja dan jam landing */
   .home-agenda-link { width:100%; display:flex; flex-direction:column; gap:4px; margin:10px 0 16px; padding:13px 15px; border:1px solid var(--color-border); border-radius:14px; background:linear-gradient(135deg,var(--color-pastel-100),var(--color-surface)); color:var(--color-primary-deep); text-align:left; cursor:pointer; box-shadow:0 3px 12px rgba(31,89,95,.08); }
@@ -1985,8 +1787,6 @@
   .agenda-day.has-agenda { background:var(--color-surface-muted); }
   .agenda-day-number { font-size:13px; font-weight:800; }
   .agenda-day-count { max-width:100%; overflow:hidden; color:var(--color-primary-deep); font-size: var(--fs-2xs); font-weight:700; text-overflow:ellipsis; white-space:nowrap; }
-  .agenda-calendar-note,.agenda-admin-note { color:var(--color-text-muted); font-size:11px; line-height:1.5; }
-  .agenda-admin-note { padding:9px 11px; border-radius:8px; background:var(--color-surface-muted); }
   .agenda-modal-overlay { position:fixed; inset:0; z-index:12000; display:flex; align-items:center; justify-content:center; padding:16px; background:rgba(13,31,35,.55); }
   .agenda-modal { width:min(560px,100%); max-height:88vh; display:flex; flex-direction:column; overflow:hidden; border-radius:16px; background:var(--color-surface); box-shadow:0 18px 65px rgba(0,0,0,.24); }
   .agenda-modal-header { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; padding:16px 18px 12px; border-bottom:1px solid var(--color-surface-muted); }
@@ -2000,7 +1800,6 @@
   .agenda-event-top h3 { margin:0 0 6px; color:var(--color-text-strong); font-size:15px; }
   .agenda-event-time { color:var(--color-primary-deep); font-size:12px; font-weight:700; }
   .agenda-event-card p { margin:8px 0 0; color:var(--color-text); font-size:13px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
-  .agenda-event-actions { display:flex; gap:8px; margin-top:10px; }
   .agenda-propose-on-date { width:100%; margin-top:10px; }
   .agenda-admin-tabs { display:flex; gap:8px; margin:8px 0 16px; padding-bottom:8px; border-bottom:1px solid var(--color-border); }
   .agenda-admin-tab { display:inline-flex; align-items:center; gap:7px; padding:9px 13px; border:1px solid var(--color-border); border-radius:999px; background:var(--color-surface); color:var(--color-text); font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
@@ -2065,15 +1864,13 @@
      ditampilkan langsung di bawah judul, bukan sebagai popup. */
   @media (hover: none) {
     .user-menu-card { min-height: 108px; }
-    .user-menu-card-detail { display: block; position: static; margin-top: 4px; padding: 0; border: 0;
-      background: transparent; box-shadow: none; color: var(--color-text-muted); font-size: var(--fs-xs); line-height: 1.35; }
   }
   /* Layar sentuh: kontrol utama minimal 44px agar mudah disentuh jari. */
   @media (pointer: coarse) {
     .btn-primary, .btn-secondary, .btn-small, select,
     input[type="text"], input[type="password"], input[type="number"], input[type="tel"],
     input[type="date"], input[type="time"], input[type="search"] { min-height: var(--tap-min); }
-    .warga-tab, .warga-filter-menu select, .jelajah-map-link, .jelajah-detail-button { min-height: var(--tap-min); }
+    .warga-tab, .warga-filter-menu select { min-height: var(--tap-min); }
     .warga-search-control { height: var(--tap-min); }
     .warga-filter-toggle { flex-basis: var(--tap-min); height: calc(var(--tap-min) - 2px); }
     .banner-admin-actions button { width: var(--tap-min); height: 40px; }
@@ -2207,6 +2004,11 @@
   .pin-input { -webkit-text-security: disc; letter-spacing: 3px; }
   .pin-input.pin-visible { -webkit-text-security: none; }
   .pin-input::placeholder { letter-spacing: 3px; }
+  #changePinCard { margin-top: 12px; }
+  #changePinCard .card-title { margin-bottom: 10px; }
+  .pin-field { position: relative; }
+  .pin-field .pin-input { padding-right: 48px; }
+  .pin-eye { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); min-width: 44px; min-height: 44px; background: none; border: none; font-size: 18px; cursor: pointer; }
 
   /* Kepuasan: jalur slider tanpa padding bawaan input agar posisi bulatan = posisi angka */
   .kepuasan-slider { display: block; margin: 8px 0 0; padding: 0; border: 0; box-shadow: none; box-sizing: border-box; }
@@ -2243,12 +2045,6 @@
   .agenda-day-dot { width: 6px; height: 6px; border-radius: 50%; background: #B45309; }
   .agenda-day-holiday { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; max-width: 100%; overflow: hidden; color: var(--color-danger); font-size: var(--fs-2xs); font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
   .agenda-month-empty { margin: 10px 0 0; color: var(--color-text-muted); font-size: 13px; font-style: italic; text-align: center; }
-  .agenda-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; color: var(--color-text-muted); font-size: var(--fs-xs); }
-  .agenda-legend span { display: inline-flex; align-items: center; gap: 5px; }
-  .agenda-legend span::before { content: ''; width: 10px; height: 10px; border-radius: 3px; }
-  .agenda-legend .legend-holiday::before { background: var(--color-danger); }
-  .agenda-legend .legend-saturday::before { background: #B45309; }
-  .agenda-legend .legend-dot::before { width: 6px; height: 6px; border-radius: 50%; background: #B45309; }
   .agenda-holiday-note { margin-bottom: 10px; padding: 9px 12px; border-radius: 10px; background: var(--color-warning-bg); color: var(--color-warning); font-size: 13px; font-weight: 700; }
   .agenda-holiday-note.is-libur { background: var(--color-danger-bg); color: var(--color-danger); }
 
@@ -2448,6 +2244,7 @@
 
   /* v22: penegasan cakupan dan tautan versi HP */
   .scope-note { margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; background: #fff7e0; color: #5c4300; font-size: 13px; line-height: 1.5; text-align: left; }
+  .greeting-title + .scope-note { margin-top: 10px; }
   .scope-note-footer { margin: 18px 16px 6px; background: transparent; color: var(--color-text-muted); text-align: center; padding: 0; font-size: 12px; }
   .mobile-download { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 14px 16px 0; text-align: center; font-size: 13px; }
   .mobile-download-btn { display: inline-block; min-height: 44px; padding: 11px 18px; border-radius: 12px; border: 1.5px solid var(--color-primary-deep); color: var(--color-primary-deep); font-weight: 700; text-decoration: none; }

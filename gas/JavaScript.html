@@ -35,6 +35,8 @@
   function clearSession() {
     localStorage.removeItem(SESSION_KEY);
     sessionStorage.removeItem(SESSION_KEY);
+    // v24: kontak yang disimpan untuk mode offline hanya untuk pengguna yang masuk.
+    if (window.TT2Remote && window.TT2Remote.clearPrivateOffline) window.TT2Remote.clearPrivateOffline();
   }
 
   let currentPage = '';
@@ -111,7 +113,7 @@
       : String(value && value.success === false && value.message || '');
     if (!EXPIRED_SESSION_PATTERN.test(message)) return false;
     expiredSessionHandled = true;
-    clearInvalidSession();
+    returnToLoginScreen();
     showAppDialog('Sesi Anda sudah berakhir. Silakan masuk kembali.', { type: 'error', title: 'Sesi berakhir' });
     setTimeout(function () { expiredSessionHandled = false; }, 1500);
     return true;
@@ -406,12 +408,15 @@
           return;
         }
         currentUser = result.user;
+        const weakPin = !!currentUser.pinLemah;
+        delete currentUser.pinLemah;
         const remember = document.getElementById('loginRemember').checked;
         saveSession(currentUser, remember);
         if (!currentUser.profileComplete && !currentUser.isSuperAdmin) {
           showProfileScreen();
         } else {
           showMainScreen();
+          if (weakPin) showAppConfirm('PIN Anda mudah ditebak orang lain. Ganti sekarang agar akun lebih aman?', openChangePin, 'Ganti PIN');
         }
       })
       .withFailureHandler(function(err) {
@@ -523,7 +528,7 @@
     const candidates = loadSessionCandidates();
     function tryRestoreSession(index) {
       if (index >= candidates.length) {
-        clearInvalidSession();
+        returnToLoginScreen();
         return;
       }
       try {
@@ -545,7 +550,11 @@
               tryRestoreSession(index + 1);
             }
           })
-          .withFailureHandler(function () { tryRestoreSession(index + 1); })
+          .withFailureHandler(function (err) {
+            // v24: tanpa sinyal, sesi tidak dihapus. Server tetap memeriksa sesi di setiap permintaan.
+            if (err && err.isNetworkError) showMainScreen();
+            else tryRestoreSession(index + 1);
+          })
           .validateSession(currentUser.sessionToken);
       } catch(e) {
         tryRestoreSession(index + 1);
@@ -555,20 +564,8 @@
     else document.getElementById('loginScreen').style.display = 'block';
   };
 
-  function clearInvalidSession() {
-    currentUser = null;
-    clearSession();
-    document.getElementById('mainScreen').style.display = 'none';
-    document.getElementById('profileScreen').style.display = 'none';
-    document.getElementById('loginScreen').style.display = 'block';
-    document.getElementById('loginUsername').value = '';
-    document.getElementById('loginPin').value = '';
-    document.getElementById('loginError').style.display = 'none';
-    showAuthTab('login');
-  }
-
   function showMainScreen() {
-    if (!currentUser || !currentUser.sessionToken) { clearInvalidSession(); return; }
+    if (!currentUser || !currentUser.sessionToken) { returnToLoginScreen(); return; }
     // v12: daftarkan perangkat untuk notifikasi push (hanya di aplikasi terpasang).
     if (window.TT2Shell && typeof window.TT2Shell.onSignedIn === 'function') {
       setTimeout(function () { window.TT2Shell.onSignedIn(currentUser); }, 600);
@@ -1019,7 +1016,7 @@
 
   function getCopyrightFooter() {
     const v = getDisplayVersion();
-    return '<p class="scope-note scope-note-footer">Untuk Tower 2 · Tidak terhubung langsung ke Tenant Relation WAP</p>' +
+    return (currentPage === 'beranda' ? '<p class="scope-note scope-note-footer">Untuk Tower 2 · Tidak terhubung langsung ke Tenant Relation WAP</p>' : '') +
       '<div class="copyright-footer"><span>© 2026 Capt.Rea · <a class="footer-link" href="' + PRIVACY_POLICY_URL + '" target="_blank" rel="noopener">Privasi</a></span><span class="version-pill" title="Versi ' + escapeAttr(v.kind) + '">' +
       '<span class="version-pill-kind">' + escapeHtml(v.kind) + '</span>v' + escapeHtml(v.text) + '</span></div>';
   }
@@ -3079,15 +3076,6 @@
     return 'var(--color-danger)'; // merah
   }
 
-  function getKepuasanLabel(skor) {
-    const skala5 = skor / 20;
-    if (skala5 >= 4.5) return 'Sangat Puas';
-    if (skala5 >= 3.5) return 'Puas';
-    if (skala5 >= 2.5) return 'Cukup';
-    if (skala5 >= 1.5) return 'Kurang Puas';
-    return 'Sangat Kurang Puas';
-  }
-
   function buildKepuasanBox(rekap) {
     const globalSkor = rekap.global || 0;
     const globalSkala5 = (globalSkor / 20).toFixed(2);
@@ -3872,7 +3860,6 @@
   // ===================================================================
   function renderKontakDarurat() { loadKontak('darurat'); }
   function renderKontakPenting() { loadKontak('penting'); }
-  function renderKontak() { loadKontak('darurat'); }
 
   function loadKontak(mode) {
     const title = mode === 'penting' ? 'Kontak Penting' : 'Kontak Darurat';
@@ -4014,7 +4001,6 @@
   }
 
   let fotoTindakLanjutState = {};
-  let adminStatusTab = 'all';
   let adminJenisTab = 'all';
   let adminSecondaryTab = 'all';
   let userHistoryTab = 'Dibaca';
@@ -4126,7 +4112,6 @@
   }
   function setAdminJenisTab(tab) { adminJenisTab = tab; adminSecondaryTab = 'all'; document.querySelectorAll('[data-jenis-tab]').forEach(function (b) { b.classList.toggle('admin-stat-active', b.dataset.jenisTab === tab); }); renderAdminSecondaryTabs(); filterAdminAspirasi(); }
   function setAdminSecondaryTab(tab) { adminSecondaryTab = tab; renderAdminSecondaryTabs(); filterAdminAspirasi(); }
-  function setAdminStatusTab(tab) { setAdminSecondaryTab(tab); }
 
   function getAdminFilterValues() {
     return {
@@ -4427,8 +4412,11 @@
       let actions = '';
       if (resident) {
         actions += '<button class="btn-small btn-edit" title="Verifikasi data warga" onclick="editWargaForm(' + usernameArg + ')">✏️</button>';
-        actions += '<button class="btn-small btn-reset' + (w.PendingPinReset ? ' btn-reset-pending' : '') + '" title="' + (w.PendingPinReset ? 'Reset PIN — diminta warga' : 'Reset PIN') + '" aria-label="' + (w.PendingPinReset ? 'Reset PIN, permintaan warga menunggu' : 'Reset PIN') + '" onclick="resetPinWarga(' + usernameArg + ')">🔁' + (w.PendingPinReset ? '<span class="reset-request-action-badge">!</span>' : '') + '</button>';
-        actions += '<button class="btn-small btn-reset-whatsapp" title="Reset PIN baru dan siapkan pesan WhatsApp" aria-label="Reset PIN dan siapkan WhatsApp untuk ' + escapeAttr(username) + '" onclick="resetPinAndWhatsApp(' + usernameArg + ')">📨</button>';
+        // v24: PIN akun Admin hanya bisa direset Super Admin.
+        if (currentUser.isSuperAdmin || !w.IsAdmin) {
+          actions += '<button class="btn-small btn-reset' + (w.PendingPinReset ? ' btn-reset-pending' : '') + '" title="' + (w.PendingPinReset ? 'Reset PIN — diminta warga' : 'Reset PIN') + '" aria-label="' + (w.PendingPinReset ? 'Reset PIN, permintaan warga menunggu' : 'Reset PIN') + '" onclick="resetPinWarga(' + usernameArg + ')">🔁' + (w.PendingPinReset ? '<span class="reset-request-action-badge">!</span>' : '') + '</button>';
+          actions += '<button class="btn-small btn-reset-whatsapp" title="Reset PIN baru dan siapkan pesan WhatsApp" aria-label="Reset PIN dan siapkan WhatsApp untuk ' + escapeAttr(username) + '" onclick="resetPinAndWhatsApp(' + usernameArg + ')">📨</button>';
+        }
         actions += '<button class="btn-small btn-verify-account" title="Kirim WhatsApp verifikasi akun" onclick="verifyResidentAccount(' + usernameArg + ')">📱</button>';
         actions += '<button class="btn-small btn-danger" title="Hapus warga" onclick="hapusWarga(' + usernameArg + ')">🗑️</button>';
         if (currentUser.isSuperAdmin) actions += '<button class="btn-small btn-admin-toggle" title="' + (w.IsAdmin ? 'Nonaktifkan Admin' : 'Aktifkan Admin') + '" onclick="toggleAdminStatus(' + usernameArg + ')">' + buildCrownIcon(!!w.IsAdmin) + '</button>';
@@ -4492,7 +4480,7 @@
             showAppNotice('Gagal mereset PIN: ' + ((result && result.message) || 'PIN baru tidak diterima.'), 'error');
             return;
           }
-          const message = 'Halo ' + (resident.Nama || username) + ', PIN akun Teras Tower 2 Anda telah direset oleh Admin. PIN baru Anda: ' + result.pin + '. Gunakan PIN tersebut untuk masuk ke aplikasi. Demi keamanan, jangan bagikan PIN ini kepada siapa pun selain Admin Teras Tower 2.';
+          const message = 'Halo ' + (resident.Nama || username) + ', PIN akun Teras Tower 2 Anda telah direset oleh Admin. PIN baru Anda: ' + result.pin + '. Gunakan PIN tersebut untuk masuk ke aplikasi, lalu ganti dengan PIN pilihan Anda di Profil Saya. Demi keamanan, jangan bagikan PIN ini kepada siapa pun selain Admin Teras Tower 2.';
           const waUrl = buildWaLink(phone) + '?text=' + encodeURIComponent(message);
           try { chatWindow.location.href = waUrl; }
           catch (err) { try { chatWindow.close(); } catch (ignore) {} showAppNotice('PIN berhasil direset (' + result.pin + '), tetapi WhatsApp tidak dapat dibuka. Hubungi warga secara manual.', 'error'); }
@@ -5287,12 +5275,64 @@
         '<div class="field"><label>Nomor WhatsApp</label><input type="text" id="editWA" value="' + escapeAttr(currentUser.nomorWhatsApp || '') + '"></div>' +
       '</div>' + wismaHtml +
       '<button class="btn-primary" onclick="updateProfil()" style="margin-top:8px;">Simpan Perubahan</button>' +
+      changePinCardHTML() +
       (isResident ? launchPrefCardHTML() : '') +
       (isResident ? deleteAccountCardHTML() : '') +
       getCopyrightFooter();
     document.getElementById('pageContent').innerHTML = html;
 
     if (isBAST) populateFloorUnit8O('edit', currentUser.lantai, currentUser.unit);
+    preparePinInputs(document.getElementById('pageContent'));
+    if (openChangePinOnProfile) { openChangePinOnProfile = false; toggleChangePinForm(true); }
+  }
+
+  // v24: ganti PIN sendiri.
+  let openChangePinOnProfile = false;
+  function openChangePin() { openChangePinOnProfile = true; navigateTo('profil'); }
+  function changePinCardHTML() {
+    const field = function (id, label, autocomplete) {
+      return '<div class="field"><label for="' + id + '">' + label + '</label><div class="pin-field">' +
+        '<input type="text" class="pin-input" id="' + id + '" maxlength="6" inputmode="numeric" pattern="[0-9]*" autocomplete="' + autocomplete + '" oninput="onlyDigits(this)">' +
+        '<button type="button" class="pin-eye" onclick="togglePinVisibility(\'' + id + '\', this)" aria-label="Tampilkan PIN">👁️</button></div></div>';
+    };
+    return '<div class="card" id="changePinCard">' +
+      '<div class="card-title">🔑 PIN</div>' +
+      '<div id="changePinForm" hidden>' +
+        field('pinLama', 'PIN lama', 'current-password') +
+        field('pinBaru', 'PIN baru (6 angka)', 'new-password') +
+        field('pinBaruUlang', 'Ulangi PIN baru', 'new-password') +
+        '<small class="input-hint">Hindari angka berurutan atau berulang, seperti 123456.</small>' +
+        '<button type="button" class="btn-primary" onclick="submitChangePin()">Simpan PIN baru</button>' +
+        '<button type="button" class="btn-secondary" onclick="toggleChangePinForm(false)">Batal</button>' +
+      '</div>' +
+      '<button type="button" class="btn-secondary" id="btnShowChangePin" onclick="toggleChangePinForm(true)">Ganti PIN</button>' +
+    '</div>';
+  }
+  function toggleChangePinForm(show) {
+    const form = document.getElementById('changePinForm');
+    if (!form) return;
+    form.hidden = !show;
+    document.getElementById('btnShowChangePin').hidden = !!show;
+    ['pinLama', 'pinBaru', 'pinBaruUlang'].forEach(function (id) { document.getElementById(id).value = ''; });
+    if (show) { document.getElementById('changePinCard').scrollIntoView({ block: 'center' }); document.getElementById('pinLama').focus(); }
+  }
+  function submitChangePin() {
+    const value = function (id) { return document.getElementById(id).value.trim(); };
+    const payload = { sessionToken: currentUser.sessionToken, pinLama: value('pinLama'), pinBaru: value('pinBaru'), pinBaruUlang: value('pinBaruUlang') };
+    if (!/^\d{6}$/.test(payload.pinLama) || !/^\d{6}$/.test(payload.pinBaru)) { showAppNotice('PIN lama dan PIN baru harus 6 angka.', 'error'); return; }
+    if (payload.pinBaru !== payload.pinBaruUlang) { showAppNotice('PIN baru dan ulangannya tidak sama.', 'error'); return; }
+    runServerWithLoader()
+      .withSuccessHandler(function (result) {
+        if (!result || !result.success) { showAppNotice((result && result.message) || 'PIN belum diganti.', 'error'); return; }
+        currentUser.sessionToken = result.sessionToken;
+        currentUser.sessionExpiresAt = result.sessionExpiresAt;
+        currentUser.sessionPersistent = result.sessionPersistent;
+        updateStoredSession(currentUser);
+        toggleChangePinForm(false);
+        showAppNotice(result.message);
+      })
+      .withFailureHandler(function (err) { showAppNotice('PIN belum diganti: ' + (err && err.message || err), 'error'); })
+      .changeMyPin(payload);
   }
 
   // v21: pengaturan "buka langsung ke formulir aspirasi" (tersimpan di perangkat ini saja).

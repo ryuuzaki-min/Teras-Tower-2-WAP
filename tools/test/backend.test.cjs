@@ -29,9 +29,9 @@ console.log('Backend v11');
 
 test('registrasi + login dengan "Ingat saya" membuat baris sesi ber-hash', function () {
   const env = freshEnv();
-  const reg = env.ctx.registerUser({ username: 'budi', pin: '123456', pinConfirm: '123456' });
+  const reg = env.ctx.registerUser({ username: 'budi', pin: '481926', pinConfirm: '481926' });
   assert.strictEqual(reg.success, true, reg.message);
-  const login = env.ctx.loginWithPin({ username: 'budi', pin: '123456', remember: true });
+  const login = env.ctx.loginWithPin({ username: 'budi', pin: '481926', remember: true });
   assert.strictEqual(login.success, true, login.message);
   const token = login.user.sessionToken;
   const rows = env.sheets.SesiAplikasi.data;
@@ -45,8 +45,8 @@ test('registrasi + login dengan "Ingat saya" membuat baris sesi ber-hash', funct
 
 test('sesi "Ingat saya" bertahan setelah cache habis (hari ke-10) dan diperpanjang', function () {
   const env = freshEnv();
-  env.ctx.registerUser({ username: 'budi', pin: '123456', pinConfirm: '123456' });
-  const token = env.ctx.loginWithPin({ username: 'budi', pin: '123456', remember: true }).user.sessionToken;
+  env.ctx.registerUser({ username: 'budi', pin: '481926', pinConfirm: '481926' });
+  const token = env.ctx.loginWithPin({ username: 'budi', pin: '481926', remember: true }).user.sessionToken;
   env.advance(10 * 24 * 3600 * 1000); env.clearCache();
   const s = env.ctx.requireSession_(token, ['resident']);
   assert.strictEqual(s.username, 'budi');
@@ -56,16 +56,16 @@ test('sesi "Ingat saya" bertahan setelah cache habis (hari ke-10) dan diperpanja
 
 test('sesi "Ingat saya" kedaluwarsa setelah 31 hari tanpa dipakai', function () {
   const env = freshEnv();
-  env.ctx.registerUser({ username: 'budi', pin: '123456', pinConfirm: '123456' });
-  const token = env.ctx.loginWithPin({ username: 'budi', pin: '123456', remember: true }).user.sessionToken;
+  env.ctx.registerUser({ username: 'budi', pin: '481926', pinConfirm: '481926' });
+  const token = env.ctx.loginWithPin({ username: 'budi', pin: '481926', remember: true }).user.sessionToken;
   env.advance(31 * 24 * 3600 * 1000); env.clearCache();
   assert.throws(function () { env.ctx.requireSession_(token, ['resident']); }, /kedaluwarsa/);
 });
 
 test('tanpa "Ingat saya": tidak menulis sheet, habis setelah 6 jam', function () {
   const env = freshEnv();
-  env.ctx.registerUser({ username: 'budi', pin: '123456', pinConfirm: '123456' });
-  const token = env.ctx.loginWithPin({ username: 'budi', pin: '123456', remember: false }).user.sessionToken;
+  env.ctx.registerUser({ username: 'budi', pin: '481926', pinConfirm: '481926' });
+  const token = env.ctx.loginWithPin({ username: 'budi', pin: '481926', remember: false }).user.sessionToken;
   assert.ok(!env.sheets.SesiAplikasi, 'sheet sesi tidak perlu dibuat');
   assert.strictEqual(env.ctx.requireSession_(token, ['resident']).username, 'budi');
   env.advance(6 * 3600 * 1000 + 1000);
@@ -74,16 +74,16 @@ test('tanpa "Ingat saya": tidak menulis sheet, habis setelah 6 jam', function ()
 
 test('pencabutan (bumpSessionVersion_) membatalkan sesi persisten', function () {
   const env = freshEnv();
-  env.ctx.registerUser({ username: 'budi', pin: '123456', pinConfirm: '123456' });
-  const token = env.ctx.loginWithPin({ username: 'budi', pin: '123456', remember: true }).user.sessionToken;
+  env.ctx.registerUser({ username: 'budi', pin: '481926', pinConfirm: '481926' });
+  const token = env.ctx.loginWithPin({ username: 'budi', pin: '481926', remember: true }).user.sessionToken;
   env.ctx.bumpSessionVersion_('budi'); env.clearCache();
   assert.throws(function () { env.ctx.requireSession_(token, ['resident']); }, /dicabut/);
 });
 
 test('logout menghapus baris sesi dan cache', function () {
   const env = freshEnv();
-  env.ctx.registerUser({ username: 'budi', pin: '123456', pinConfirm: '123456' });
-  const token = env.ctx.loginWithPin({ username: 'budi', pin: '123456', remember: true }).user.sessionToken;
+  env.ctx.registerUser({ username: 'budi', pin: '481926', pinConfirm: '481926' });
+  const token = env.ctx.loginWithPin({ username: 'budi', pin: '481926', remember: true }).user.sessionToken;
   env.ctx.logoutSession(token);
   assert.strictEqual(env.sheets.SesiAplikasi.data.length, 1);
   assert.throws(function () { env.ctx.requireSession_(token, ['resident']); }, /kedaluwarsa/);
@@ -92,8 +92,8 @@ test('logout menghapus baris sesi dan cache', function () {
 
 test('requireSession_ dari dalam kunci tidak memicu kunci bersarang', function () {
   const env = freshEnv();
-  env.ctx.registerUser({ username: 'budi', pin: '123456', pinConfirm: '123456' });
-  const token = env.ctx.loginWithPin({ username: 'budi', pin: '123456', remember: true }).user.sessionToken;
+  env.ctx.registerUser({ username: 'budi', pin: '481926', pinConfirm: '481926' });
+  const token = env.ctx.loginWithPin({ username: 'budi', pin: '481926', remember: true }).user.sessionToken;
   env.advance(31 * 24 * 3600 * 1000); env.clearCache();
   env.ctx.withScriptLock_(function () {
     assert.throws(function () { env.ctx.requireSession_(token, ['resident']); }, /kedaluwarsa/);
@@ -109,7 +109,7 @@ test('token palsu ditolak', function () {
 test('registrasi ditutup lewat SystemConfig RegistrasiDibuka=false', function () {
   const env = freshEnv();
   env.sheets.SystemConfig.data.push(['RegistrasiDibuka', 'false']);
-  const r = env.ctx.registerUser({ username: 'budi', pin: '123456', pinConfirm: '123456' });
+  const r = env.ctx.registerUser({ username: 'budi', pin: '481926', pinConfirm: '481926' });
   assert.strictEqual(r.success, false);
   assert.ok(/ditutup/.test(r.message));
   assert.strictEqual(env.sheets.WargaBaru.data.length, 1);
@@ -117,18 +117,18 @@ test('registrasi ditutup lewat SystemConfig RegistrasiDibuka=false', function ()
 
 test('batas 30 registrasi per jam, terbuka lagi jam berikutnya', function () {
   const env = freshEnv();
-  for (let i = 0; i < 30; i++) assert.strictEqual(env.ctx.registerUser({ username: 'w' + i + 'x', pin: '123456', pinConfirm: '123456' }).success, true);
-  const blocked = env.ctx.registerUser({ username: 'w99x', pin: '123456', pinConfirm: '123456' });
+  for (let i = 0; i < 30; i++) assert.strictEqual(env.ctx.registerUser({ username: 'w' + i + 'x', pin: '481926', pinConfirm: '481926' }).success, true);
+  const blocked = env.ctx.registerUser({ username: 'w99x', pin: '481926', pinConfirm: '481926' });
   assert.strictEqual(blocked.success, false);
   assert.ok(/Terlalu banyak/.test(blocked.message));
   env.advance(3600 * 1000);
-  assert.strictEqual(env.ctx.registerUser({ username: 'w99x', pin: '123456', pinConfirm: '123456' }).success, true);
+  assert.strictEqual(env.ctx.registerUser({ username: 'w99x', pin: '481926', pinConfirm: '481926' }).success, true);
 });
 
 test('doPost: memanggil fungsi yang diizinkan dan meneruskan argumen', function () {
   const env = freshEnv();
-  post(env, 'registerUser', [{ username: 'sari', pin: '654321', pinConfirm: '654321' }]);
-  const r = post(env, 'loginWithPin', [{ username: 'sari', pin: '654321', remember: true }]);
+  post(env, 'registerUser', [{ username: 'sari', pin: '736194', pinConfirm: '736194' }]);
+  const r = post(env, 'loginWithPin', [{ username: 'sari', pin: '736194', remember: true }]);
   assert.strictEqual(r.ok, true);
   assert.strictEqual(r.result.success, true);
   const v = post(env, 'validateSession', [r.result.user.sessionToken]);

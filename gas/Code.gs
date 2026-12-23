@@ -1,5 +1,5 @@
 // ===================================================================
-// TERAS TOWER 2 - Backend Apps Script (v22 - TAUTAN VERSI HP & PENEGASAN CAKUPAN TOWER 2; v21 - CARA PASANG & LANGSUNG LAPOR; v20 - AGENDA BERULANG & PENGINGAT H-1; v19 - PAPAN TINDAK LANJUT, DINDING APRESIASI, RETENSI DATA, PRIVASI)
+// TERAS TOWER 2 - Backend Apps Script (v24 - GANTI PIN SENDIRI & PENGUATAN LOGIN; v22 - TAUTAN VERSI HP & PENEGASAN CAKUPAN TOWER 2; v21 - CARA PASANG & LANGSUNG LAPOR; v20 - AGENDA BERULANG & PENGINGAT H-1; v19 - PAPAN TINDAK LANJUT, DINDING APRESIASI, RETENSI DATA, PRIVASI)
 // ===================================================================
 
 // SUPER ADMIN CREDENTIALS
@@ -35,7 +35,6 @@ const UNIT_SUFFIX_MIN_8O = 1;
 const UNIT_SUFFIX_MAX_8O = 45;
 const KATEGORI_KEPUASAN = ['Pengelola Gedung', 'Pengelola Parkir', 'Pengelola Food Court', 'Paguyuban'];
 const BANNER_MAX = 5;
-const ASPIRATION_STATUSES_8L = ['Baru', 'Dibaca', 'Diselesaikan', 'Ditolak'];
 const ASPIRATION_PRIORITIES_8L = ['Sangat Tinggi', 'Tinggi', 'Rendah'];
 const ASPIRATION_LOCATION_TYPES = ['Area umum', 'Lantai', 'Unit', 'Tidak diketahui'];
 const BANNER_FOLDER = 'Teras Tower 2 - Banners';
@@ -111,12 +110,48 @@ function makeNumericPin_() {
   for (let attempt = 0; attempt < 10; attempt++) {
     const hex = Utilities.getUuid().replace(/-/g, '').substring(0, 5);
     const value = parseInt(hex, 16);
-    if (value < 1000000) return ('000000' + value).slice(-6);
+    const pin = ('000000' + value).slice(-6);
+    if (value < 1000000 && !isWeakPin_(pin)) return pin;
   }
   throw new Error('Generator PIN tidak dapat menghasilkan nilai aman.');
 }
 function upgradePlainPin_(sheetName, username, pin) { const sheet = getSheet_(sheetName); if (!sheet) return; const values = sheet.getDataRange().getValues(); const headers = values[0]; const uc = headers.indexOf('Username'); const pc = headers.indexOf('PIN'); if (uc < 0 || pc < 0) return; for (let i=1;i<values.length;i++) if (String(values[i][uc]||'').toLowerCase() === String(username).toLowerCase() && String(values[i][pc]||'').indexOf(PIN_HASH_PREFIX)!==0) { sheet.getRange(i+1,pc+1).setValue(makePinHash_(pin)); return; } }
-function setPinForAccount_(sheetName, username, pin) { const sheet=getSheet_(sheetName); if(!sheet)return false; const values=sheet.getDataRange().getValues(); const headers=values[0]; const uc=headers.indexOf('Username'); const pc=headers.indexOf('PIN'); if(uc<0||pc<0)return false; for(let i=1;i<values.length;i++) if(String(values[i][uc]||'').toLowerCase()===String(username).toLowerCase()){sheet.getRange(i+1,pc+1).setValue(makePinHash_(pin));bumpSessionVersion_(username);return true;} return false; }
+// v24: PIN yang polanya mudah ditebak (111111, 123456, 121212, 123123, 112233) tidak boleh dipakai.
+const WEAK_PIN_MESSAGE = 'PIN ini mudah ditebak. Hindari angka berurutan atau berulang, seperti 123456 atau 112233.';
+function isWeakPin_(pin) {
+  const p = String(pin);
+  if (/^(\d)\1{5}$|^(\d\d)\2\2$|^(\d{3})\3$|^(\d)\4(\d)\5(\d)\6$/.test(p)) return true;
+  return '01234567890'.indexOf(p) >= 0 || '09876543210'.indexOf(p) >= 0;
+}
+// Menulis hash PIN ke semua baris akun ini (WargaBaru dan Admins) agar keduanya selalu sama.
+function writeAccountPinHash_(username, pinHash) {
+  const target = String(username || '').toLowerCase();
+  let found = false;
+  [SHEET_WARGA, SHEET_ADMINS].forEach(function (sheetName) {
+    const sheet = getSheet_(sheetName);
+    if (!sheet) return;
+    const values = sheet.getDataRange().getValues();
+    const userCol = (values[0] || []).indexOf('Username');
+    const pinCol = (values[0] || []).indexOf('PIN');
+    if (userCol < 0 || pinCol < 0) return;
+    for (let i = 1; i < values.length; i++) {
+      if (String(values[i][userCol] || '').toLowerCase() !== target) continue;
+      sheet.getRange(i + 1, pinCol + 1).setValue(pinHash);
+      found = true;
+      break;
+    }
+  });
+  return found;
+}
+// v24: percobaan dihitung SEBELUM PIN diperiksa, di dalam kunci, sehingga permintaan
+// serentak tidak bisa melewati batas. Login yang berhasil menghapus hitungannya.
+function reserveLoginAttempt_(username) {
+  return withScriptLock_(function () {
+    if (isLoginRateLimited_(username)) return false;
+    recordLoginFailure_(username);
+    return true;
+  });
+}
 function loginRateKey_(username) { return 'login-fail:' + String(username || '').toLowerCase(); }
 function isLoginRateLimited_(username) { return Number(CacheService.getScriptCache().get(loginRateKey_(username)) || 0) >= LOGIN_MAX_FAILURES; }
 function recordLoginFailure_(username) { const cache=CacheService.getScriptCache(); const key=loginRateKey_(username); cache.put(key,String(Number(cache.get(key)||0)+1),LOGIN_LOCK_SECONDS); }
@@ -128,6 +163,7 @@ function setupSuperAdminCredentials_(username, pin) {
   if (!username || pin.length !== 6 || !/^\d{6}$/.test(pin)) {
     throw new Error('Username dan PIN 6 digit wajib diisi.');
   }
+  if (isWeakPin_(pin)) throw new Error(WEAK_PIN_MESSAGE);
   const encodedPin = makePinHash_(pin);
   const props = PropertiesService.getScriptProperties();
   const previousUsername = props.getProperty(PROP_SUPER_ADMIN_USERNAME) || '';
@@ -135,7 +171,7 @@ function setupSuperAdminCredentials_(username, pin) {
     [PROP_SUPER_ADMIN_USERNAME]: username,
     [PROP_SUPER_ADMIN_PIN_HASH]: encodedPin,
     [PROP_SUPER_ADMIN_PIN_SALT]: ''
-  }, true);
+  }); // jangan beri argumen true: itu menghapus semua Script Properties lain, termasuk pepper PIN
   if (previousUsername) bumpSessionVersion_(previousUsername);
   bumpSessionVersion_(username);
   return 'Credential Super Admin tersimpan memakai HMAC-SHA-256 bergaram. Hapus atau nonaktifkan fungsi setup setelah konfigurasi.';
@@ -743,7 +779,7 @@ const TT2_API_NAMES = [
   'getJelajahSekitar', 'submitJelajahRecommendation', 'submitJelajahReview', 'getJelajahReviews', 'getKelolaJelajah',
   'addJelajahCategory', 'addJelajahType', 'updateJelajahCategory', 'updateJelajahType', 'setJelajahCategoryActive',
   'setJelajahTypeActive', 'setJelajahRecommendationDeleted', 'setJelajahVerification', 'getJelajahReviewsAdmin',
-  'setJelajahCommentVisibility', 'toggleAdminFromWarga', 'updateWargaByAdmin', 'deleteWarga', 'resetPin',
+  'setJelajahCommentVisibility', 'toggleAdminFromWarga', 'updateWargaByAdmin', 'deleteWarga', 'resetPin', 'changeMyPin',
   'getPendingWork', 'getNotificationSummary', 'markNotificationSeen', 'markAllNotificationsSeen',
   'getResidentNotificationSummary', 'getMyAppFeedback', 'markResidentNotificationSeen', 'getRefData', 'submitAspirasi',
   'getRiwayatSaya', 'getFollowupPhoto', 'getSemuaAspirasi', 'updateTindakLanjut', 'getNomorPenting', 'getNomorDarurat',
@@ -865,6 +901,7 @@ function registerUser(payload) {
     if (pin !== pinConfirm) {
       return { success: false, message: 'PIN dan konfirmasi PIN tidak cocok.' };
     }
+    if (isWeakPin_(pin)) return { success: false, message: WEAK_PIN_MESSAGE };
 
     if (!isRegistrationOpen_()) {
       return { success: false, message: 'Pendaftaran akun baru sedang ditutup. Silakan hubungi pengurus Tower 2.' };
@@ -876,8 +913,10 @@ function registerUser(payload) {
       if (isHourlyLimitReached_('register', REGISTER_MAX_PER_HOUR)) {
         return { success: false, message: 'Terlalu banyak pendaftaran dalam satu jam terakhir. Silakan coba lagi nanti.' };
       }
-      const wargaData = getSheetData_(SHEET_WARGA);
-      if (wargaData.some(function(row) { return String(row.Username || '').toLowerCase() === username; })) {
+      // v24: username di sheet Admins juga dianggap terpakai. Tanpa ini, siapa pun bisa mendaftar
+      // memakai username Admin lalu masuk sebagai Admin.
+      const taken = getSheetData_(SHEET_WARGA).concat(getSheetData_(SHEET_ADMINS));
+      if (taken.some(function(row) { return String(row.Username || '').trim().toLowerCase() === username; })) {
         return { success: false, message: 'Username sudah terdaftar. Silakan pilih username lain.' };
       }
 
@@ -942,7 +981,8 @@ function loginWithPin(payload) {
     if (!username || !pin) {
       return { success: false, message: 'Username dan PIN wajib diisi.' };
     }
-    if (isLoginRateLimited_(username)) return { success: false, message: 'Terlalu banyak percobaan login. Coba lagi dalam 10 menit.' };
+    if (!reserveLoginAttempt_(username)) return { success: false, message: 'Terlalu banyak percobaan login. Coba lagi dalam 10 menit.' };
+    const pinLemah = isWeakPin_(pin);
 
     // Cek Super Admin dari salted hash di Script Properties.
     const superAdmin = getSuperAdminConfig_();
@@ -955,6 +995,7 @@ function loginWithPin(payload) {
           name: superAdmin.username,
           isAdmin: true,
           isSuperAdmin_: true,
+          pinLemah: pinLemah,
           profileComplete: true
         }, remember)
       };
@@ -963,7 +1004,6 @@ function loginWithPin(payload) {
     // username yang sama juga ada di Admins/WargaBaru, PIN lain bisa membuatnya masuk
     // sebagai admin/warga biasa sehingga "role SuperAdmin hilang".
     if (superAdmin.username && username === String(superAdmin.username).toLowerCase()) {
-      recordLoginFailure_(username);
       writeAuditLog_('LOGIN_FAILED', username, username, 'PIN Super Admin salah');
       return { success: false, message: 'Username atau PIN salah.' };
     }
@@ -984,9 +1024,16 @@ function loginWithPin(payload) {
           name: adminMatch.Keterangan || adminMatch.Username,
           isAdmin: true,
           isSuperAdmin_: false,
+          pinLemah: pinLemah,
           profileComplete: true
         }, remember)
       };
+    }
+    // v24: akun Admin hanya bisa masuk dengan PIN di sheet Admins. Baris WargaBaru dengan
+    // username yang sama tidak boleh memberi hak Admin.
+    if (adminsData.some(function (row) { return String(row.Username || '').trim().toLowerCase() === username; })) {
+      writeAuditLog_('LOGIN_FAILED', username, username, 'PIN Admin salah');
+      return { success: false, message: 'Username atau PIN salah.' };
     }
 
     // Cek di sheet Warga
@@ -996,21 +1043,19 @@ function loginWithPin(payload) {
     });
 
     if (!user || !verifyStoredPin_(pin, user.PIN)) {
-      recordLoginFailure_(username);
       writeAuditLog_('LOGIN_FAILED', username, username, 'invalid_credentials');
       return { success: false, message: 'Username atau PIN salah.' };
     }
     clearLoginFailures_(username);
     upgradePlainPin_(SHEET_WARGA, user.Username, pin);
 
-    const isAdmin = isAdminUsername_(username);
-
     return {
       success: true,
       user: createSessionUser_({
         username: user.Username,
         name: user.Nama || user.Username,
-        isAdmin: isAdmin,
+        isAdmin: false,
+        pinLemah: pinLemah,
         isSuperAdmin_: false,
         statusWisma: user.Status_Wisma || '',
         lantai: user.Lantai || '',
@@ -2029,49 +2074,69 @@ function deleteWargaUnlocked_(payload) {
   }
 }
 
+// v24: ganti PIN sendiri. Semua sesi lama dicabut; perangkat ini langsung mendapat sesi baru.
+function changeMyPin(payload) {
+  const session = requireSession_(payload && payload.sessionToken, ['resident', 'admin', 'super_admin']);
+  const username = String(session.username || '');
+  const oldPin = String(payload.pinLama || '').trim();
+  const newPin = String(payload.pinBaru || '').trim();
+  if (!/^\d{6}$/.test(oldPin)) return { success: false, message: 'Masukkan PIN lama 6 angka.' };
+  if (!/^\d{6}$/.test(newPin)) return { success: false, message: 'PIN baru harus 6 angka.' };
+  if (newPin !== String(payload.pinBaruUlang || '').trim()) return { success: false, message: 'PIN baru dan ulangannya tidak sama.' };
+  if (newPin === oldPin) return { success: false, message: 'PIN baru harus berbeda dari PIN lama.' };
+  if (isWeakPin_(newPin)) return { success: false, message: WEAK_PIN_MESSAGE };
+  try {
+    const newHash = makePinHash_(newPin);
+    const failed = withScriptLock_(function () {
+      if (isLoginRateLimited_(username)) return { success: false, message: 'Terlalu banyak percobaan. Coba lagi dalam 10 menit.' };
+      let valid = false;
+      if (session.role === 'super_admin') valid = verifySuperAdmin_(username, oldPin);
+      else {
+        const account = getSheetData_(session.role === 'admin' ? SHEET_ADMINS : SHEET_WARGA).find(function (row) {
+          return String(row.Username || '').toLowerCase() === username.toLowerCase();
+        });
+        valid = !!account && verifyStoredPin_(oldPin, account.PIN);
+      }
+      if (!valid) {
+        recordLoginFailure_(username);
+        writeAuditLog_('CHANGE_OWN_PIN_FAILED', username, username, 'PIN lama salah');
+        return { success: false, message: 'PIN lama salah.' };
+      }
+      if (session.role === 'super_admin') {
+        PropertiesService.getScriptProperties().setProperties({ [PROP_SUPER_ADMIN_PIN_HASH]: newHash, [PROP_SUPER_ADMIN_PIN_SALT]: '' });
+      } else if (!writeAccountPinHash_(username, newHash)) return { success: false, message: 'Akun tidak ditemukan.' };
+      clearLoginFailures_(username);
+      bumpSessionVersion_(username);
+      writeAuditLog_('CHANGE_OWN_PIN', username, username, 'Sesi lama dicabut');
+      return null;
+    });
+    if (failed) return failed;
+    const fresh = createSessionUser_({ username: username, isAdmin: session.role === 'admin', isSuperAdmin_: session.role === 'super_admin' }, session.persistent === true);
+    return { success: true, sessionToken: fresh.sessionToken, sessionExpiresAt: fresh.sessionExpiresAt, sessionPersistent: fresh.sessionPersistent,
+      message: 'PIN berhasil diganti. Perangkat lain yang memakai akun ini harus masuk ulang.' };
+  } catch (err) {
+    writeApplicationError_('changeMyPin', err, username);
+    return { success: false, message: 'PIN belum diganti. Coba lagi sebentar.' };
+  }
+}
+
 function resetPin(payload) {
   const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin']);
   const adminUsername = session.username;
   if (!isAdminUsername_(adminUsername)) return { success: false, message: 'Anda tidak memiliki akses.' };
   const username = String(payload && payload.username || '').trim();
   if (!username) return { success: false, message: 'Username tidak valid.' };
+  // v24: PIN baru tampil di layar pereset, jadi PIN akun pengurus hanya boleh direset Super Admin.
+  if (session.role !== 'super_admin' && isAdminUsername_(username)) {
+    return { success: false, message: username.toLowerCase() === adminUsername.toLowerCase()
+      ? 'Untuk PIN Anda sendiri, gunakan Ganti PIN di Profil Saya.'
+      : 'PIN akun Admin hanya bisa direset oleh Super Admin.' };
+  }
   try {
     const newPin = makeNumericPin_();
     const newHash = makePinHash_(newPin);
     return withScriptLock_(function () {
-      const wargaSheet = getSheet_(SHEET_WARGA);
-      const wargaValues = wargaSheet.getDataRange().getValues();
-      const wargaHeaders = wargaValues[0] || [];
-      const wargaUserCol = wargaHeaders.indexOf('Username');
-      const wargaPinCol = wargaHeaders.indexOf('PIN');
-      let found = false;
-      if (wargaUserCol >= 0 && wargaPinCol >= 0) {
-        for (let i = 1; i < wargaValues.length; i++) {
-          if (String(wargaValues[i][wargaUserCol] || '').toLowerCase() === username.toLowerCase()) {
-            wargaSheet.getRange(i + 1, wargaPinCol + 1).setValue(newHash);
-            found = true;
-            break;
-          }
-        }
-      }
-      // A promoted resident has a mirrored PIN row in Admins. Keep both hashes in sync;
-      // admin-only accounts can also be reset from the same UI.
-      const adminSheet = getSheet_(SHEET_ADMINS);
-      if (adminSheet) {
-        const adminValues = adminSheet.getDataRange().getValues();
-        const adminHeaders = adminValues[0] || [];
-        const adminUserCol = adminHeaders.indexOf('Username');
-        const adminPinCol = adminHeaders.indexOf('PIN');
-        if (adminUserCol >= 0 && adminPinCol >= 0) {
-          for (let i = 1; i < adminValues.length; i++) {
-            if (String(adminValues[i][adminUserCol] || '').toLowerCase() === username.toLowerCase()) {
-              adminSheet.getRange(i + 1, adminPinCol + 1).setValue(newHash);
-              found = true;
-              break;
-            }
-          }
-        }
-      }
+      const found = writeAccountPinHash_(username, newHash);
       if (!found) return { success: false, message: 'Username tidak ditemukan.' };
       completePendingResetRequests_(username, adminUsername);
       bumpSessionVersion_(username);
@@ -2511,83 +2576,7 @@ function getRefData() {
   return result;
 }
 
-function migrateFloorUnit8O_() {
-  return withScriptLock_(function () {
-    const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
-    const report = { success: true, backups: [], migrated: 0, alreadyValid: 0, anomalies: [] };
-    [SHEET_WARGA, SHEET_DATA].forEach(function (sheetName) {
-      const sheet = getSheet_(sheetName);
-      if (!sheet || sheet.getLastRow() < 2) return;
-      const backup = sheet.copyTo(ss);
-      const backupName = sheetName + '_Backup_8O_' + stamp;
-      backup.setName(backupName.substring(0, 99));
-      report.backups.push(backup.getName());
-      const range = sheet.getDataRange();
-      const values = range.getValues();
-      const headers = values[0] || [];
-      const usernameCol = headers.indexOf('Username');
-      const namaCol = headers.indexOf('Nama');
-      const statusCol = headers.indexOf('Status_Wisma');
-      const lantaiCol = headers.indexOf('Lantai');
-      const unitCol = headers.indexOf('Unit');
-      if (lantaiCol < 0 || unitCol < 0) return;
-      for (let i = 1; i < values.length; i++) {
-        const username = usernameCol >= 0 ? String(values[i][usernameCol] || '') : '';
-        const nama = namaCol >= 0 ? String(values[i][namaCol] || '') : '';
-        const status = statusCol >= 0 ? String(values[i][statusCol] || '') : '';
-        const normalized = normalizeFloorUnit8O_(values[i][lantaiCol], values[i][unitCol], status);
-        if (!normalized.ok) {
-          report.anomalies.push({ sheet: sheetName, row: i + 1, username: username, nama: nama, reason: normalized.reason });
-          continue;
-        }
-        const oldFloor = String(values[i][lantaiCol] == null ? '' : values[i][lantaiCol]).trim();
-        const oldUnit = String(values[i][unitCol] == null ? '' : values[i][unitCol]).trim();
-        if (oldFloor === normalized.floor && oldUnit === normalized.unit) report.alreadyValid++;
-        else {
-          sheet.getRange(i + 1, lantaiCol + 1).setValue(normalized.floor);
-          sheet.getRange(i + 1, unitCol + 1).setValue(normalized.unit);
-          report.migrated++;
-        }
-      }
-    });
-    const log = ss.getSheetByName('FloorUnitMigrationLog') || ss.insertSheet('FloorUnitMigrationLog');
-    if (log.getLastRow() < 1) log.appendRow(['Timestamp', 'Sheet', 'Row', 'Username', 'Nama', 'Reason']);
-    report.anomalies.forEach(function (item) { log.appendRow([new Date(), item.sheet, item.row, item.username, item.nama, item.reason]); });
-    writeAuditLog_('MIGRATE_FLOOR_UNIT_8O', 'SYSTEM', 'WargaBaru/Data Aspirasi', 'migrated=' + report.migrated + ', anomalies=' + report.anomalies.length);
-    report.message = 'Migrasi selesai. Data anomali tidak diubah dan perlu diverifikasi Admin.';
-    return report;
-  });
-}
 
-// ===================================================================
-// FORM ASPIRASI
-// ===================================================================
-function migrateAspirasiStatus8L_() {
-  return withScriptLock_(function () {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = getSheet_(SHEET_DATA);
-  if (!sheet) throw new Error('Sheet Data Aspirasi tidak ditemukan.');
-  const stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd_HHmmss');
-  const backup = sheet.copyTo(ss);
-  backup.setName('Data Aspirasi_Backup_8L_' + stamp);
-  const required = ['StatusAspirasi', 'DibacaAdmin', 'StatusUpdatedAt', 'StatusUpdatedBy', 'CatatanPenolakan', 'Prioritas', 'Lokasi_Masalah', 'Lokasi_Masalah_Detail'];
-  required.forEach(function (h) { ensureSheetColumn_(sheet, h); });
-  const values = sheet.getDataRange().getValues();
-  const headers = values[0].map(String);
-  const col = {}; headers.forEach(function (h, i) { col[h] = i; });
-  let migrated = 0;
-  for (let i = 1; i < values.length; i++) {
-    if (!values[i].some(function (v) { return v !== ''; })) continue;
-    const oldStatus = String(values[i][col.Sudah_Ditindaklanjuti] || 'Belum');
-    const current = String(values[i][col.StatusAspirasi] || '');
-    if (!current) sheet.getRange(i + 1, col.StatusAspirasi + 1).setValue(oldStatus === 'Sudah' ? 'Diselesaikan' : 'Dibaca');
-    if (!String(values[i][col.DibacaAdmin] || '')) sheet.getRange(i + 1, col.DibacaAdmin + 1).setValue('Sudah Dibaca');
-    if (!String(values[i][col.Prioritas] || '') && String(values[i][col.Jenis_Aspirasi] || '') === 'Pengaduan') sheet.getRange(i + 1, col.Prioritas + 1).setValue('Rendah');
-    migrated++;
-  }
-  return { success: true, backupSheet: backup.getName(), migrated: migrated, message: 'Migrasi Tahap 8L selesai. Backup dibuat.' };  });
-}
 
 function submitAspirasi(payload) {
   const session = requireSession_(payload && payload.sessionToken, ['resident']);
@@ -3066,6 +3055,7 @@ function addAdmin(payload) {
   if (pin.length !== 6 || !/^\d{6}$/.test(pin)) {
     return { success: false, message: 'PIN harus 6 digit angka.' };
   }
+  if (isWeakPin_(pin)) return { success: false, message: WEAK_PIN_MESSAGE };
 
   try {
     const pinHash = makePinHash_(pin);
@@ -3353,15 +3343,6 @@ function updateAppFeedback(payload) {
 // KEPUASAN LAYANAN (NEW)
 // ===================================================================
 
-function getMingguIni_() {
-  const now = new Date();
-  const day = now.getDay(); // 0=Minggu, 1=Senin...
-  const diff = now.getDate() - day;
-  const mingguStart = new Date(now);
-  mingguStart.setDate(diff);
-  mingguStart.setHours(0, 0, 0, 0);
-  return mingguStart;
-}
 
 function isSameMinggu_(date1, date2) {
   const d1 = new Date(date1);
@@ -3464,25 +3445,6 @@ function getAllKepuasanAdmin(requesterUsername, sessionToken) {
   return { authorized: true, data: masked, rekap: rekap };
 }
 
-// ===================================================================
-// TEST
-// ===================================================================
-function testKoneksi_() {
-  Logger.log('--- Test AppInfo ---');
-  Logger.log(getSheetData_(SHEET_APPINFO));
-  Logger.log('--- Test RefData ---');
-  Logger.log(getSheetData_(SHEET_REFDATA));
-  Logger.log('--- Test Admins ---');
-  Logger.log(getSheetData_(SHEET_ADMINS));
-  Logger.log('--- Test Data Aspirasi ---');
-  Logger.log(getSheetData_(SHEET_DATA));
-  Logger.log('--- Test SystemConfig ---');
-  Logger.log(getSheetData_(SHEET_SYSTEMCONFIG));
-  Logger.log('--- Test Warga ---');
-  Logger.log(getSheetData_(SHEET_WARGA));
-  Logger.log('--- Test Kepuasan ---');
-  Logger.log(getSheetData_(SHEET_KEPUASAN));
-}
 
 // v22: daftar kontak hanya untuk yang sudah masuk. APK lama (tanpa token) tetap diberi nomor
 // darurat layanan umum (kode pendek seperti 110/112/119) agar tidak kosong saat genting.
@@ -4278,9 +4240,9 @@ function deleteMyAccount(payload) {
   if (String(payload.konfirmasi || '').trim().toUpperCase() !== 'HAPUS') return { success: false, message: 'Ketik HAPUS untuk mengonfirmasi.' };
   const pin = String(payload.pin || '').trim();
   if (!/^\d{6}$/.test(pin)) return { success: false, message: 'Masukkan PIN 6 angka Anda.' };
-  if (isLoginRateLimited_(username)) return { success: false, message: 'Terlalu banyak percobaan. Coba lagi dalam 10 menit.' };
   try {
     return withScriptLock_(function () {
+      if (isLoginRateLimited_(username)) return { success: false, message: 'Terlalu banyak percobaan. Coba lagi dalam 10 menit.' };
       const wargaSheet = getSheet_(SHEET_WARGA);
       const values = wargaSheet.getDataRange().getValues();
       const headers = values[0].map(String);
@@ -4870,7 +4832,7 @@ const FAQ_DEFAULTS = [
   ["Akun & masuk","warga","Kenapa profil harus dilengkapi dalam 7 hari?","Akun yang profilnya belum lengkap 7 hari setelah mendaftar dihapus otomatis supaya data warga tetap rapi. Pengingat muncul beberapa hari sebelumnya. Jika terhapus, Anda bisa mendaftar lagi."],
   ["Akun & masuk","warga","Apa arti “Ingat saya”?","Jika dicentang, Anda tetap masuk selama 30 hari di HP itu. Tanpa centang, sesi berakhir setelah sekitar 6 jam. Jangan centang di HP milik orang lain."],
   ["Akun & masuk","warga","Saya lupa PIN. Apa yang harus dilakukan?","Di layar masuk, tekan “Lupa PIN?” lalu isi username. Admin akan membuat PIN baru dan mengirimkannya ke WhatsApp Anda."],
-  ["Akun & masuk","warga","Bisakah saya mengganti PIN sendiri?","Belum. Untuk mengganti PIN, ajukan reset lewat “Lupa PIN?” atau hubungi Admin."],
+  ["Akun & masuk","warga","Bisakah saya mengganti PIN sendiri?","Bisa. Buka Profil Saya, lalu ketuk “Ganti PIN”. Jika lupa PIN lama, ajukan reset lewat “Lupa PIN?” di layar masuk."],
   ["Akun & masuk","warga","Bagaimana mengubah nomor WhatsApp, lantai, atau unit?","Buka Menu → Profil Saya. Nomor WhatsApp hanya bisa diubah oleh pemilik akun, Admin tidak dapat mengubahnya."],
   ["Aspirasi & riwayat","warga","Apa beda Masukan, Kritik, dan Pengaduan?","Masukan: usulan perbaikan atau ide. Kritik: keberatan terhadap layanan atau kebijakan. Pengaduan: masalah nyata yang perlu ditangani, misalnya fasilitas rusak, kotor, atau tidak aman. Pengaduan bisa disertai foto dan tingkat prioritas."],
   ["Aspirasi & riwayat","warga","Data pelapor diambil dari mana?","Nama, status, lantai, unit, dan nomor WhatsApp diambil dari profil Anda. Untuk mengubahnya, tekan “Ubah di Profil”."],
@@ -4973,11 +4935,16 @@ const FAQ_V22_ADDITIONS = [
 Array.prototype.push.apply(FAQ_DEFAULTS, FAQ_V22_ADDITIONS);
 const FAQ_MIGRATIONS = [['FAQ_V19', 'V19', FAQ_V19_ADDITIONS], ['FAQ_V20', 'V20', FAQ_V20_ADDITIONS], ['FAQ_V21', 'V21', FAQ_V21_ADDITIONS], ['FAQ_V22', 'V22', FAQ_V22_ADDITIONS]];
 function faqMigrationPending_(props) {
-  return props.getProperty('FAQ_V23') !== '1' || FAQ_MIGRATIONS.some(function (m) { return props.getProperty(m[0]) !== '1'; });
+  return FAQ_REVISIONS.some(function (r) { return props.getProperty(r.flag) !== '1'; }) || FAQ_MIGRATIONS.some(function (m) { return props.getProperty(m[0]) !== '1'; });
 }
-// v23: mengganti kalimat lama di sheet FAQ yang sudah terisi. Jawaban yang sudah diubah pengurus tidak disentuh.
-const FAQ_V23_OLD = 'Untuk urusan yang harus ditangani Tenant Relation, laporkan juga langsung ke sana.';
-const FAQ_V23_NEW = 'Segala aspirasi akan dibantu push ke para Pengelola agar lebih cepat ditindaklanjuti dan diawasi bersama.';
+// Jawaban bawaan yang berubah. Di sheet yang sudah terisi, jawaban diganti hanya bila masih persis
+// sama dengan teks lama; jawaban yang sudah diubah pengurus tidak disentuh.
+const FAQ_REVISIONS = [
+  { flag: 'FAQ_V23', now: FAQ_V22_ADDITIONS[0][3],
+    old: 'Tidak secara langsung. Aplikasi ini tidak terhubung langsung ke Tenant Relation WAP, hanya ke Paguyuban yang diwakili Koordinator Tower 2 WAP. Untuk urusan yang harus ditangani Tenant Relation, laporkan juga langsung ke sana.' },
+  { flag: 'FAQ_V24', now: 'Bisa. Buka Profil Saya, lalu ketuk “Ganti PIN”. Jika lupa PIN lama, ajukan reset lewat “Lupa PIN?” di layar masuk.',
+    old: 'Belum. Untuk mengganti PIN, ajukan reset lewat “Lupa PIN?” atau hubungi Admin.' }
+];
 
 function faqRolesFor_(role) {
   if (role === 'super_admin') return ['warga', 'admin', 'super'];
@@ -5013,7 +4980,7 @@ function ensureFaqSheet_() {
     if (rows.length) sheet.getRange(2, 1, rows.length, FAQ_HEADERS.length).setValues(rows);
     props.setProperty('FAQ_SEEDED', '1');
     FAQ_MIGRATIONS.forEach(function (m) { props.setProperty(m[0], '1'); });
-    props.setProperty('FAQ_V23', '1');
+    FAQ_REVISIONS.forEach(function (r) { props.setProperty(r.flag, '1'); });
   } else if (faqMigrationPending_(props)) {
     const existing = sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, FAQ_HEADERS.length).getValues() : [];
     const questions = existing.map(function (r) { return String(r[3] || '').trim().toLowerCase(); });
@@ -5029,16 +4996,14 @@ function ensureFaqSheet_() {
       });
       props.setProperty(m[0], '1');
     });
-    if (props.getProperty('FAQ_V23') !== '1') {
-      const last = sheet.getLastRow();
-      for (let row = 2; row <= last; row++) {
-        const cell = sheet.getRange(row, 5);
-        const answer = String(cell.getValue() || '');
-        const original = FAQ_V22_ADDITIONS[0][3].replace(FAQ_V23_NEW, FAQ_V23_OLD);
-        if (answer === original) cell.setValue(FAQ_V22_ADDITIONS[0][3]);
-      }
-      props.setProperty('FAQ_V23', '1');
+    const revisions = FAQ_REVISIONS.filter(function (r) { return props.getProperty(r.flag) !== '1'; });
+    if (revisions.length && sheet.getLastRow() > 1) {
+      sheet.getRange(2, 5, sheet.getLastRow() - 1, 1).getValues().forEach(function (row, index) {
+        const hit = revisions.find(function (r) { return r.old === String(row[0]); });
+        if (hit) sheet.getRange(index + 2, 5).setValue(hit.now);
+      });
     }
+    revisions.forEach(function (r) { props.setProperty(r.flag, '1'); });
   }
   return sheet;
 }

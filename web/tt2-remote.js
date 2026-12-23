@@ -56,6 +56,15 @@
     } catch (ignore) { return null; }
   }
 
+  // v24: dipanggil saat keluar. Kontak hanya boleh dibaca pengguna yang masuk.
+  function clearPrivateOffline() {
+    try {
+      Object.keys(localStorage).forEach(function (key) {
+        if (/^tt2-offline:(getKontakData|getNomorDarurat|getNomorPenting):/.test(key)) localStorage.removeItem(key);
+      });
+    } catch (ignore) {}
+  }
+
   function networkError(original) {
     var offline = typeof navigator !== 'undefined' && navigator.onLine === false;
     var err = new Error(offline
@@ -138,6 +147,7 @@
     endpoint: endpoint,
     call: call,
     readOffline: readOffline,
+    clearPrivateOffline: clearPrivateOffline,
     createRunner: function () { return makeRunner({}); }
   };
 })();

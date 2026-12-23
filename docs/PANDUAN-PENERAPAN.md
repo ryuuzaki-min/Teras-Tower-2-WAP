@@ -384,3 +384,17 @@ Jalankan `aktifkanOtomatisasiTT2` tidak perlu; FAQ baru masuk lewat pemicu haria
 - Ajakan melapor sendiri ke Tenant Relation diganti: "Segala aspirasi akan dibantu push ke para Pengelola agar lebih cepat ditindaklanjuti dan diawasi bersama." (formulir aspirasi dan FAQ).
 - FAQ yang sudah terisi di sheet diperbarui otomatis (`FAQ_V23`), kecuali jawabannya sudah diubah pengurus.
 - Urutan rilis: (1) salin `Code.gs` dan `JavaScript.html` ke GAS lalu terbitkan versi baru; (2) unggah zip ke GitHub; (3) buat rilis bertag `v1.9.1`.
+
+## 10k. Pembaruan v24 (versi 1.9.2) — keamanan akun & bersih-bersih
+
+- **Celah ditutup:** username yang ada di sheet `Admins` tidak bisa didaftarkan warga, dan akun Admin hanya bisa masuk dengan PIN di sheet `Admins`.
+  Admin yang selama ini masuk memakai PIN `WargaBaru` yang berbeda perlu PIN baru dari Super Admin.
+- Ganti PIN sendiri di Profil Saya (`changeMyPin`) untuk warga, Admin, dan Super Admin. Semua sesi lama dicabut.
+- PIN akun Admin hanya bisa direset Super Admin.
+- Percobaan login dihitung sebelum PIN diperiksa, sehingga permintaan serentak tidak melewati batas 5 kali.
+- PIN berurutan/berulang ditolak. Pemilik PIN lama yang lemah tetap bisa masuk dan diajak menggantinya.
+- `setupSuperAdminCredentials_` tidak lagi menghapus Script Properties lain (termasuk pepper PIN).
+- Kontak offline dihapus saat keluar; membuka aplikasi tanpa sinyal tidak lagi mengeluarkan pengguna.
+- Kode dan CSS yang tidak terpakai dibuang (`tools/css-tokens*.py` juga dihapus dari repo).
+- Urutan rilis: (1) salin `Code.gs`, `JavaScript.html`, `Style.html` ke GAS lalu terbitkan versi baru; (2) GitHub; (3) rilis bertag `v1.9.2`.
+- Bila `RegistrasiDibuka` sempat diisi `false`, kosongkan lagi setelah versi baru GAS terbit.

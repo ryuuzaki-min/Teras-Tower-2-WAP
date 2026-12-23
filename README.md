@@ -19,7 +19,6 @@ gas/                 Code.gs, Index.html, JavaScript.html, Style.html (sumber ut
 web/                 Lapisan aplikasi terpasang: tt2-remote.js, boot-cache.js,
                      app-shell.js, sw.js, manifest, ikon
 tools/build-web.mjs  gas/ + web/ -> www/
-tools/css-tokens.py  Skrip satu kali yang menerapkan token CSS v11 (sudah dijalankan)
 tools/test/          Uji backend (Node), uji ujung-ke-ujung (Chrome headless)
 app.config.json      URL Web App Apps Script (/exec)
 firebase/            google-services.json (notifikasi push Android)

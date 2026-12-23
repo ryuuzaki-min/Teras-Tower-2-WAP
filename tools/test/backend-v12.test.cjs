@@ -53,7 +53,7 @@ function env(opts) {
 }
 function fcmSends(e) { return e.http.calls.filter(function (c) { return c.url.indexOf('messages:send') >= 0; }); }
 function sentTo(e) { return fcmSends(e).map(function (c) { return JSON.parse(c.params.payload).message.token; }).sort(); }
-function login(e, u, pin) { return e.ctx.loginWithPin({ username: u, pin: pin || '123456', remember: true }).user.sessionToken; }
+function login(e, u, pin) { return e.ctx.loginWithPin({ username: u, pin: pin || '481926', remember: true }).user.sessionToken; }
 function wargaRow(e, u) { return e.sheets.WargaBaru.data.find(function (r) { return r[0] === u; }); }
 function col(e, name) { return e.sheets.WargaBaru.data[0].indexOf(name); }
 const TOKEN = function (s) { return s + 'abcdefghijklmnopqrstuvwxyz0123456789'; };
@@ -66,7 +66,7 @@ console.log('Backend v12');
 
 test('registrasi mencatat TerdaftarPada', function () {
   const e = env();
-  e.ctx.registerUser({ username: 'budi', pin: '123456', pinConfirm: '123456' });
+  e.ctx.registerUser({ username: 'budi', pin: '481926', pinConfirm: '481926' });
   const v = wargaRow(e, 'budi')[col(e, 'TerdaftarPada')];
   assert.ok(v instanceof Date || !isNaN(new Date(v).getTime()), String(v));
   assert.strictEqual(new Date(v).getTime(), START);
@@ -74,19 +74,20 @@ test('registrasi mencatat TerdaftarPada', function () {
 
 test('login akun belum lengkap membawa batas waktu 7 hari', function () {
   const e = env();
-  e.ctx.registerUser({ username: 'budi', pin: '123456', pinConfirm: '123456' });
-  const user = e.ctx.loginWithPin({ username: 'budi', pin: '123456', remember: false }).user;
+  e.ctx.registerUser({ username: 'budi', pin: '481926', pinConfirm: '481926' });
+  const user = e.ctx.loginWithPin({ username: 'budi', pin: '481926', remember: false }).user;
   assert.strictEqual(user.profileComplete, false);
   assert.strictEqual(new Date(user.profileDeadline).getTime(), START + 7 * DAY);
 });
 
 test('pembersihan: hari ke-8 dihapus+diarsip, lengkap/admin/tanpa-tanggal aman', function () {
-  const e = env({ admins: [['adminx', 'h', 'Admin']] });
-  ['lama', 'lengkap', 'adminx', 'baru'].forEach(function (u) { e.ctx.registerUser({ username: u, pin: '123456', pinConfirm: '123456' }); });
+  const e = env();
+  ['lama', 'lengkap', 'adminx', 'baru'].forEach(function (u) { e.ctx.registerUser({ username: u, pin: '481926', pinConfirm: '481926' }); });
+  e.sheets.Admins.data.push(['adminx', '481926', 'Admin']);
   wargaRow(e, 'lengkap')[col(e, 'ProfileComplete')] = 'true';
   e.sheets.WargaBaru.data.push(['tanpatanggal', 'h', '', '', '', '', '', 'user', 'false']);
   e.advance(8 * DAY);
-  e.ctx.registerUser({ username: 'kemarin', pin: '123456', pinConfirm: '123456' });
+  e.ctx.registerUser({ username: 'kemarin', pin: '481926', pinConfirm: '481926' });
   const r = e.ctx.jalankanPembersihanAkunHarian();
   deq(r.deleted.sort(), ['baru', 'lama']);
   assert.strictEqual(r.stamped, 1);
@@ -110,7 +111,7 @@ test('pembersihan: akun lama tanpa tanggal mendapat 7 hari penuh sejak pertama t
 
 test('pembersihan menghapus sesi & token push akun yang dihapus', function () {
   const e = env();
-  e.ctx.registerUser({ username: 'lama', pin: '123456', pinConfirm: '123456' });
+  e.ctx.registerUser({ username: 'lama', pin: '481926', pinConfirm: '481926' });
   const tok = login(e, 'lama');
   e.ctx.registerPushToken({ sessionToken: tok, token: TOKEN('hp1'), platform: 'android' });
   e.advance(8 * DAY);
@@ -122,7 +123,7 @@ test('pembersihan menghapus sesi & token push akun yang dihapus', function () {
 
 test('pengingat hari ke-5: notifikasi sekali, dikirim setelah kunci dilepas', function () {
   const e = env();
-  e.ctx.registerUser({ username: 'budi', pin: '123456', pinConfirm: '123456' });
+  e.ctx.registerUser({ username: 'budi', pin: '481926', pinConfirm: '481926' });
   e.ctx.registerPushToken({ sessionToken: login(e, 'budi'), token: TOKEN('hpbudi'), platform: 'android' });
   e.advance(5 * DAY + 1000);
   const r1 = e.ctx.jalankanPembersihanAkunHarian();
@@ -141,7 +142,7 @@ test('pengingat hari ke-5: notifikasi sekali, dikirim setelah kunci dilepas', fu
 
 test('mode uji: tidak menghapus, hanya mencatat; mode mati: tidak menyentuh apa pun', function () {
   const e = env({ config: [['PembersihanAkun', 'uji']] });
-  e.ctx.registerUser({ username: 'lama', pin: '123456', pinConfirm: '123456' });
+  e.ctx.registerUser({ username: 'lama', pin: '481926', pinConfirm: '481926' });
   e.advance(8 * DAY);
   const r = e.ctx.jalankanPembersihanAkunHarian();
   deq(r.wouldDelete, ['lama']);
@@ -175,7 +176,7 @@ test('fungsi pemicu & pengaturan tidak bisa dipanggil lewat doPost', function ()
 
 test('token push: daftar, pindah akun, maks 5 per akun, hapus hanya milik sendiri', function () {
   const e = env();
-  ['budi', 'sari'].forEach(function (u) { e.ctx.registerUser({ username: u, pin: '123456', pinConfirm: '123456' }); });
+  ['budi', 'sari'].forEach(function (u) { e.ctx.registerUser({ username: u, pin: '481926', pinConfirm: '481926' }); });
   const tb = login(e, 'budi'), ts = login(e, 'sari');
   for (let i = 0; i < 7; i++) e.ctx.registerPushToken({ sessionToken: tb, token: TOKEN('b' + i), platform: 'android' });
   assert.strictEqual(e.ctx.readPushTokens_().length, 5);
@@ -191,8 +192,9 @@ test('token push: daftar, pindah akun, maks 5 per akun, hapus hanya milik sendir
 });
 
 test('penerima: semua / admin / akun tertentu; token mati dibuang', function () {
-  const e = env({ admins: [['pengurus', 'h', 'Admin']] });
-  ['budi', 'sari', 'pengurus'].forEach(function (u) { e.ctx.registerUser({ username: u, pin: '123456', pinConfirm: '123456' }); });
+  const e = env();
+  ['budi', 'sari', 'pengurus'].forEach(function (u) { e.ctx.registerUser({ username: u, pin: '481926', pinConfirm: '481926' }); });
+  e.sheets.Admins.data.push(['pengurus', '481926', 'Admin']);
   e.ctx.registerPushToken({ sessionToken: login(e, 'budi'), token: TOKEN('hpbudi') });
   e.ctx.registerPushToken({ sessionToken: login(e, 'sari'), token: TOKEN('matisari') });
   e.ctx.registerPushToken({ sessionToken: login(e, 'pengurus'), token: TOKEN('hpadmin') });
@@ -212,8 +214,8 @@ test('penerima: semua / admin / akun tertentu; token mati dibuang', function () 
 
 test('tanpa FCM_SERVICE_ACCOUNT: aksi tetap berhasil, tidak ada panggilan jaringan', function () {
   const e = env({ fcm: false });
-  e.ctx.registerUser({ username: 'pengurus', pin: '123456', pinConfirm: '123456' });
-  e.sheets.Admins.data.push(['pengurus', 'h', 'Admin']);
+  e.ctx.registerUser({ username: 'pengurus', pin: '481926', pinConfirm: '481926' });
+  e.sheets.Admins.data.push(['pengurus', '481926', 'Admin']);
   const tok = login(e, 'pengurus');
   e.ctx.registerPushToken({ sessionToken: tok, token: TOKEN('hp') });
   const r = e.ctx.sendPengumuman({ sessionToken: tok, judul: 'Air mati', isi: 'Air mati pukul 10.00 sampai 14.00.' });
@@ -226,8 +228,8 @@ test('Firebase error (token akses ditolak) tidak menggagalkan pengumuman', funct
   const e = env();
   e.props.FCM_SERVICE_ACCOUNT = JSON.stringify(Object.assign({}, SERVICE_ACCOUNT, { client_email: 'salah@x.iam.gserviceaccount.com' }));
   e.sheets.ErrorLog = undefined;
-  e.ctx.registerUser({ username: 'pengurus', pin: '123456', pinConfirm: '123456' });
-  e.sheets.Admins.data.push(['pengurus', 'h', 'Admin']);
+  e.ctx.registerUser({ username: 'pengurus', pin: '481926', pinConfirm: '481926' });
+  e.sheets.Admins.data.push(['pengurus', '481926', 'Admin']);
   const tok = login(e, 'pengurus');
   e.ctx.registerPushToken({ sessionToken: tok, token: TOKEN('hp') });
   const r = e.ctx.sendPengumuman({ sessionToken: tok, judul: 'Air mati', isi: 'Air mati pukul 10.00.' });
@@ -238,8 +240,8 @@ test('Firebase error (token akses ditolak) tidak menggagalkan pengumuman', funct
 
 test('pengumuman: hanya admin, tampil di Beranda 3 hari, batas 10/jam', function () {
   const e = env();
-  ['pengurus', 'budi'].forEach(function (u) { e.ctx.registerUser({ username: u, pin: '123456', pinConfirm: '123456' }); });
-  e.sheets.Admins.data.push(['pengurus', 'h', 'Admin']);
+  ['pengurus', 'budi'].forEach(function (u) { e.ctx.registerUser({ username: u, pin: '481926', pinConfirm: '481926' }); });
+  e.sheets.Admins.data.push(['pengurus', '481926', 'Admin']);
   const ta = login(e, 'pengurus'), tw = login(e, 'budi');
   e.ctx.registerPushToken({ sessionToken: tw, token: TOKEN('hpbudi') });
   assert.throws(function () { e.ctx.sendPengumuman({ sessionToken: tw, judul: 'Hai', isi: 'Isi pengumuman' }); }, /tidak memiliki akses/);
@@ -273,8 +275,9 @@ test('teks tanggal agenda untuk notifikasi', function () {
 });
 
 test('tindak lanjut aspirasi: pengirim dikabari hanya saat status berubah', function () {
-  const e = env({ admins: [['pengurus', 'h', 'Admin']] });
-  ['pengurus', 'budi', 'sari'].forEach(function (u) { e.ctx.registerUser({ username: u, pin: '123456', pinConfirm: '123456' }); });
+  const e = env();
+  ['pengurus', 'budi', 'sari'].forEach(function (u) { e.ctx.registerUser({ username: u, pin: '481926', pinConfirm: '481926' }); });
+  e.sheets.Admins.data.push(['pengurus', '481926', 'Admin']);
   e.sheets['Data Aspirasi'] = undefined;
   const ss = e.ctx.SpreadsheetApp.getActiveSpreadsheet();
   const data = ss.insertSheet('Data Aspirasi');
@@ -296,8 +299,9 @@ test('tindak lanjut aspirasi: pengirim dikabari hanya saat status berubah', func
 });
 
 test('v13 laporan rilis: sandi, versi naik, SystemConfig, notifikasi ke semua HP Android', function () {
-  const e = env({ admins: [['pengurus', 'h', 'Admin']] });
-  ['pengurus', 'budi'].forEach(function (u) { e.ctx.registerUser({ username: u, pin: '123456', pinConfirm: '123456' }); });
+  const e = env();
+  ['pengurus', 'budi'].forEach(function (u) { e.ctx.registerUser({ username: u, pin: '481926', pinConfirm: '481926' }); });
+  e.sheets.Admins.data.push(['pengurus', '481926', 'Admin']);
   e.ctx.registerPushToken({ sessionToken: login(e, 'budi'), token: TOKEN('hpbudi'), platform: 'android' });
   e.ctx.registerPushToken({ sessionToken: login(e, 'pengurus'), token: TOKEN('hpadmin'), platform: 'android' });
   e.ctx.registerPushToken({ sessionToken: login(e, 'budi'), token: TOKEN('iphonebudi'), platform: 'ios' });
@@ -339,7 +343,7 @@ test('v14: versi yang telanjur jadi TANGGAL di sheet tidak memblokir rilis & spa
 });
 
 test('v15: kapasitas spreadsheet - peringatan 75%/90% dikirim sekali per tingkat', function () {
-  const e = env({ warga: [['admin1', '123456', 'Admin', '0812', 'Penghuni', '3', '01', 'admin', 'Ya']], admins: [['admin1', '123456', '']] });
+  const e = env({ warga: [['admin1', '481926', 'Admin', '0812', 'Penghuni', '3', '01', 'admin', 'Ya']], admins: [['admin1', '481926', '']] });
   e.ctx.registerPushToken({ sessionToken: login(e, 'admin1'), token: TOKEN('hpadmin'), platform: 'android' });
   let cap = e.ctx.checkSpreadsheetCapacity_();
   assert.strictEqual(cap.level, 'ok'); assert.strictEqual(fcmSends(e).length, 0);
@@ -362,7 +366,7 @@ test('v15: hari libur Google + koreksi manual sheet HariLibur', function () {
     'BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20261110\r\nSUMMARY:Hari Pahlawan\r\nDESCRIPTION:Hari peringatan\r\nEND:VEVENT\r\nEND:VCALENDAR';
   const e = createContext({ codePath: CODE, now: START,
     http: function (url) { return url.indexOf('calendar.google.com') >= 0 ? { code: 200, body: ics } : { code: 500, body: '' }; },
-    sheets: { WargaBaru: [WARGA_HEADERS, ['budi', '123456', 'Budi', '0812', 'Penghuni', '3', '01', 'resident', 'Ya']], Admins: [['Username', 'PIN', 'Keterangan']], SystemConfig: [['KEY', 'VALUE']], AppInfo: [['Deskripsi', 'Penutup'], ['x', 'y']],
+    sheets: { WargaBaru: [WARGA_HEADERS, ['budi', '481926', 'Budi', '0812', 'Penghuni', '3', '01', 'resident', 'Ya']], Admins: [['Username', 'PIN', 'Keterangan']], SystemConfig: [['KEY', 'VALUE']], AppInfo: [['Deskripsi', 'Penutup'], ['x', 'y']],
       HariLibur: [['Tanggal', 'Nama', 'Jenis'], ['2026-11-10', '', 'Hapus'], ['2026-11-20', 'Cuti bersama uji', 'Libur']] } });
   const token = login(e, 'budi');
   const nov = e.ctx.getAgendaCalendar(token, 2026, 11).holidays;
@@ -376,14 +380,14 @@ test('v15: hari libur Google + koreksi manual sheet HariLibur', function () {
 });
 
 test('v15: kalender tetap jalan saat kalender Google gagal diambil', function () {
-  const e = env({ warga: [['budi', '123456', 'Budi', '0812', 'Penghuni', '3', '01', 'resident', 'Ya']] });
+  const e = env({ warga: [['budi', '481926', 'Budi', '0812', 'Penghuni', '3', '01', 'resident', 'Ya']] });
   const r = e.ctx.getAgendaCalendar(login(e, 'budi'), 2026, 12);
   assert.strictEqual(r.success, true);
   assert.ok(r.holidays.every(function (x) { return x.type === 'internasional'; }), 'hanya hari internasional bawaan');
 });
 
 test('v15: nomor penting menyimpan kategori di kolom baru tanpa mengganggu kolom lain', function () {
-  const e = env({ warga: [['admin1', '123456', 'Admin', '0812', 'Penghuni', '3', '01', 'admin', 'Ya']], admins: [['admin1', '123456', '']] });
+  const e = env({ warga: [['admin1', '481926', 'Admin', '0812', 'Penghuni', '3', '01', 'admin', 'Ya']], admins: [['admin1', '481926', '']] });
   const ss = e.ctx.SpreadsheetApp.getActiveSpreadsheet();
   const np = ss.insertSheet('NomorPenting'); np.appendRow(['Nama', 'Nomor', 'UpdatedAt']); np.appendRow(['Lama', '0811', 'x']);
   const r = e.ctx.saveNomorPenting({ sessionToken: login(e, 'admin1'), data: [{ nama: 'Satpam', nomor: '0812', kategori: 'Keamanan' }, { nama: 'Ojek', nomor: '0813', kategori: 'aneh' }] });
@@ -394,8 +398,8 @@ test('v15: nomor penting menyimpan kategori di kolom baru tanpa mengganggu kolom
 });
 
 test('v15: Penyimpanan Data - perkiraan baris per sheet, khusus Super Admin', function () {
-  const e = env({ warga: [['boss', '123456', 'Boss', '0812', 'Penghuni', '3', '01', 'admin', 'Ya'], ['budi', '123456', 'Budi', '0812', 'Penghuni', '3', '01', 'resident', 'Ya']],
-    admins: [['boss', '123456', 'superadmin']] });
+  const e = env({ warga: [['boss', '481926', 'Boss', '0812', 'Penghuni', '3', '01', 'admin', 'Ya'], ['budi', '481926', 'Budi', '0812', 'Penghuni', '3', '01', 'resident', 'Ya']],
+    admins: [['boss', '481926', 'superadmin']] });
   const budiToken = login(e, 'budi');
   assert.throws(function () { e.ctx.getStorageInfo(budiToken); }, 'warga tidak boleh');
   const realSession = e.ctx.requireSession_;
@@ -409,7 +413,7 @@ test('v15: Penyimpanan Data - perkiraan baris per sheet, khusus Super Admin', fu
 });
 
 test('v15: FAQ - isi bawaan, disalin ke sheet saat diubah pertama kali, hak per peran', function () {
-  const e = env({ warga: [['admin1', '123456', 'Admin', '0812', 'Penghuni', '3', '01', 'admin', 'Ya'], ['budi', '123456', 'Budi', '0812', 'Penghuni', '3', '01', 'resident', 'Ya']], admins: [['admin1', '123456', '']] });
+  const e = env({ warga: [['admin1', '481926', 'Admin', '0812', 'Penghuni', '3', '01', 'admin', 'Ya'], ['budi', '481926', 'Budi', '0812', 'Penghuni', '3', '01', 'resident', 'Ya']], admins: [['admin1', '481926', '']] });
   const tWarga = login(e, 'budi'), tAdmin = login(e, 'admin1');
   const warga = e.ctx.getFaq(tWarga);
   assert.ok(warga.items.length > 30 && warga.items.every(function (x) { return x.peran === 'warga'; }), 'warga hanya melihat FAQ umum');
@@ -444,8 +448,8 @@ test('v15: FAQ - isi bawaan, disalin ke sheet saat diubah pertama kali, hak per 
 function jelajahEnv(extra) {
   extra = extra || {};
   return env(Object.assign({
-    warga: [['admin1', '123456', 'Admin', '0812', 'Penghuni', '3', '01', 'admin', 'Ya'], ['budi', '123456', 'Budi', '0812', 'Penghuni', '3', '01', 'resident', 'Ya'], ['sari', '123456', 'Sari', '0813', 'Penghuni', '4', '02', 'resident', 'Ya']],
-    admins: [['admin1', '123456', '']]
+    warga: [['admin1', '481926', 'Admin', '0812', 'Penghuni', '3', '01', 'admin', 'Ya'], ['budi', '481926', 'Budi', '0812', 'Penghuni', '3', '01', 'resident', 'Ya'], ['sari', '481926', 'Sari', '0813', 'Penghuni', '4', '02', 'resident', 'Ya']],
+    admins: [['admin1', '481926', '']]
   }, extra));
 }
 const BAKSO_GEO = { status: 'OK', results: [{ formatted_address: 'Bakso Pak Kumis, Jl. Pademangan Raya No.12, Jakarta Utara, Indonesia', place_id: 'PLACE123', types: ['restaurant', 'establishment', 'point_of_interest'],
@@ -655,7 +659,7 @@ test('v18 A8 simulasi: isi berawalan = + - @ tidak pernah menjadi rumus di sheet
   addSheet(e, 'RefData', [['Status_Wisma', 'Kategori'], ['Penyewa', 'Kebersihan'], ['Penghuni BAST', '']]);
   const evil = '=HYPERLINK("http://jahat.example","klik")';
   // registrasi + profil
-  e.ctx.registerUser({ username: 'dina', pin: '123456', pinConfirm: '123456' });
+  e.ctx.registerUser({ username: 'dina', pin: '481926', pinConfirm: '481926' });
   const td = login(e, 'dina');
   let r = e.ctx.updateProfile({ sessionToken: td, nama: evil, nomorWhatsApp: '081234567890', statusWisma: 'Penyewa', lantai: '', unit: '' });
   assert.strictEqual(r.success, true, r.message);
@@ -676,12 +680,12 @@ test('v18 A8 simulasi: isi berawalan = + - @ tidak pernah menjadi rumus di sheet
   r = e.ctx.saveAgenda({ sessionToken: ta, id: agendaId, date: '2026-12-01', startTime: '09:00', endTime: '11:00', title: '-Kerja bakti', location: '+Lobi', detail: '=bawa sapu' });
   assert.strictEqual(r.success, true, r.message);
   // pembersihan otomatis menyalin baris ke arsip
-  e.ctx.registerUser({ username: 'lupa', pin: '123456', pinConfirm: '123456' });
+  e.ctx.registerUser({ username: 'lupa', pin: '481926', pinConfirm: '481926' });
   const lupaRow = wargaRow(e, 'lupa'); lupaRow[col(e, 'Nama')] = '=IMPORTRANGE("x","y")';
   e.advance(8 * DAY);
   e.ctx.jalankanPembersihanAkunHarian();
   // hapus akun mandiri (scrub per sel)
-  r = e.ctx.deleteMyAccount({ sessionToken: login(e, 'dina'), pin: '123456', konfirmasi: 'HAPUS' });
+  r = e.ctx.deleteMyAccount({ sessionToken: login(e, 'dina'), pin: '481926', konfirmasi: 'HAPUS' });
   assert.strictEqual(r.success, true, r.message);
   assert.deepStrictEqual(FORMULA_HITS.map(function (h) { return h.sheet + ': ' + h.value; }), [], 'tidak boleh ada teks yang menjadi rumus');
 });
@@ -698,16 +702,16 @@ test('v18: hapus akun mandiri menghapus data pribadi dan menganonimkan isi yang 
   e.ctx.toggleJelajahFavorite({ sessionToken: tb, recommendationId: rec.id });
   e.ctx.submitJelajahReview({ sessionToken: tb, recommendationId: rec.id, rating: 4, comment: 'Enak' });
   // ditolak: konfirmasi salah, PIN salah, admin
-  assert.strictEqual(e.ctx.deleteMyAccount({ sessionToken: tb, pin: '123456', konfirmasi: 'hapus dong' }).success, false);
+  assert.strictEqual(e.ctx.deleteMyAccount({ sessionToken: tb, pin: '481926', konfirmasi: 'hapus dong' }).success, false);
   assert.strictEqual(e.ctx.deleteMyAccount({ sessionToken: tb, pin: '000000', konfirmasi: 'HAPUS' }).success, false);
   assert.ok(wargaRow(e, 'budi'), 'PIN salah tidak menghapus');
-  assert.strictEqual(e.ctx.deleteMyAccount({ sessionToken: login(e, 'admin1'), pin: '123456', konfirmasi: 'HAPUS' }).success, false, 'admin tidak bisa hapus diri');
+  assert.strictEqual(e.ctx.deleteMyAccount({ sessionToken: login(e, 'admin1'), pin: '481926', konfirmasi: 'HAPUS' }).success, false, 'admin tidak bisa hapus diri');
   // berhasil
-  const r = e.ctx.deleteMyAccount({ sessionToken: tb, pin: '123456', konfirmasi: 'hapus' });
+  const r = e.ctx.deleteMyAccount({ sessionToken: tb, pin: '481926', konfirmasi: 'hapus' });
   assert.strictEqual(r.success, true, r.message);
   assert.ok(!wargaRow(e, 'budi'), 'baris akun hilang');
   assert.throws(function () { e.ctx.getJelajahSekitar(tb); }, /Sesi/, 'sesi lama tidak berlaku');
-  assert.strictEqual(e.ctx.loginWithPin({ username: 'budi', pin: '123456' }).success, false, 'tidak bisa login lagi');
+  assert.strictEqual(e.ctx.loginWithPin({ username: 'budi', pin: '481926' }).success, false, 'tidak bisa login lagi');
   const asp = e.sheets['Data Aspirasi'].data;
   assert.deepStrictEqual(asp[1].slice(2, 7).concat(asp[1][9]), ['', '', 'Warga B. (akun dihapus)', 'Penghuni', '03', 'Lampu mati'], 'aspirasi tetap, nama jadi inisial');
   assert.ok(/^enc:[0-9a-f]{16}$/.test(asp[1][8]), 'nomor WA tersandi: ' + asp[1][8]);
@@ -744,7 +748,7 @@ test('v18 A3: warga lain melihat jenis warga, admin melihat nama asli di Kelola 
 });
 
 test('v18 A5: notifikasi tercatat di LogNotifikasi; admin tidak melihat notifikasi pribadi', function () {
-  const e = env({ warga: [['budi', '123456', 'Budi', '0812', 'Penyewa', '', '', 'user', 'true']], admins: [['admin1', '123456', 'Admin']] });
+  const e = env({ warga: [['budi', '481926', 'Budi', '0812', 'Penyewa', '', '', 'user', 'true']], admins: [['admin1', '481926', 'Admin']] });
   e.ctx.registerPushToken({ sessionToken: login(e, 'admin1'), token: TOKEN('adm'), platform: 'android' });
   e.ctx.registerPushToken({ sessionToken: login(e, 'budi'), token: TOKEN('bud'), platform: 'android' });
   e.ctx.queuePush_({ admins: true }, { title: 'Aspirasi baru masuk', body: 'Kategori: Kebersihan', page: 'admin', tag: 'aspirasi-x' });
@@ -759,7 +763,7 @@ test('v18 A5: notifikasi tercatat di LogNotifikasi; admin tidak melihat notifika
 });
 
 test('v18 A4: bulatan Aspirasi = aspirasi baru yang belum ditangani; hilang di semua admin begitu satu admin menindaklanjuti', function () {
-  const e = env({ admins: [['admin1', '123456', 'Admin Satu'], ['admin2', '123456', 'Admin Dua']] });
+  const e = env({ admins: [['admin1', '481926', 'Admin Satu'], ['admin2', '481926', 'Admin Dua']] });
   addSheet(e, 'Data Aspirasi', [['ID', 'Timestamp', 'Username', 'Kategori', 'Detail_Aspirasi', 'StatusAspirasi', 'Sudah_Ditindaklanjuti', 'DibacaAdmin']]);
   const t1 = login(e, 'admin1'), t2 = login(e, 'admin2');
   e.ctx.registerPushToken({ sessionToken: t2, token: TOKEN('adm2'), platform: 'android' });
@@ -803,7 +807,7 @@ test('v18 A6: Log Pengelolaan memuat aksi baru dan kategori sistem hanya untuk S
 });
 
 test('v18 A7: daftar admin di-cache, tetapi pencabutan admin lewat aplikasi berlaku seketika', function () {
-  const e = env({ admins: [['admin1', '123456', 'A']], warga: [['admin1', '123456', 'A', '', 'Penyewa', '', '', 'user', 'true']] });
+  const e = env({ admins: [['admin1', '481926', 'A']], warga: [['admin1', '481926', 'A', '', 'Penyewa', '', '', 'user', 'true']] });
   const ta = login(e, 'admin1');
   assert.strictEqual(e.ctx.isAdminUsername_('admin1'), true);
   e.ctx.bumpSessionVersion_('admin1');
@@ -813,15 +817,15 @@ test('v18 A7: daftar admin di-cache, tetapi pencabutan admin lewat aplikasi berl
 });
 
 test('v18 A11: Super Admin tidak bisa "turun" jadi admin/warga, dan ID aspirasi diperbaiki otomatis', function () {
-  const e = env({ admins: [['boss', '654321', 'nyasar']], warga: [['boss', '654321', 'Boss', '', 'Penyewa', '', '', 'user', 'true']] });
+  const e = env({ admins: [['boss', '736194', 'nyasar']], warga: [['boss', '736194', 'Boss', '', 'Penyewa', '', '', 'user', 'true']] });
   e.props.SUPER_ADMIN_USERNAME = 'boss';
-  e.props.SUPER_ADMIN_PIN_HASH = e.ctx.makePinHash_('123456');
-  const ok = e.ctx.loginWithPin({ username: 'boss', pin: '123456' });
+  e.props.SUPER_ADMIN_PIN_HASH = e.ctx.makePinHash_('481926');
+  const ok = e.ctx.loginWithPin({ username: 'boss', pin: '481926' });
   assert.strictEqual(ok.user.isSuperAdmin, true);
-  const wrong = e.ctx.loginWithPin({ username: 'boss', pin: '654321' });
+  const wrong = e.ctx.loginWithPin({ username: 'boss', pin: '736194' });
   assert.strictEqual(wrong.success, false, 'PIN baris Admins/WargaBaru tidak boleh membuat Super Admin masuk sebagai admin/warga');
-  assert.strictEqual(e.ctx.registerUser({ username: 'BOSS', pin: '111111', pinConfirm: '111111' }).success, false);
-  assert.strictEqual(e.ctx.addAdmin({ sessionToken: ok.user.sessionToken, username: 'boss', pin: '222222' }).success, false);
+  assert.strictEqual(e.ctx.registerUser({ username: 'BOSS', pin: '590317', pinConfirm: '590317' }).success, false);
+  assert.strictEqual(e.ctx.addAdmin({ sessionToken: ok.user.sessionToken, username: 'boss', pin: '284061' }).success, false);
   // ID kosong dan kembar diperbaiki pemicu harian
   addSheet(e, 'Data Aspirasi', [['ID', 'Timestamp', 'Kategori'], ['X1', new Date(), 'A'], ['', new Date(), 'B'], ['X1', new Date(), 'C'], ['', '', '']]);
   const fixed = e.ctx.repairAspirasiIds_();
@@ -914,7 +918,7 @@ test('v19 Apresiasi: langsung tampil, label jenis warga, hapus oleh penulis/admi
 });
 
 test('v19 A12: usulan agenda — tanggal lampau ditolak, admin dan pengusul dikabari, masuk bulatan dan Perlu Tindakan', function () {
-  const e = env({ warga: [['budi', '123456', 'Budi', '0812', 'Penyewa', '', '', 'user', 'true']], admins: [['admin1', '123456', 'A'], ['admin2', '123456', 'B']] });
+  const e = env({ warga: [['budi', '481926', 'Budi', '0812', 'Penyewa', '', '', 'user', 'true']], admins: [['admin1', '481926', 'A'], ['admin2', '481926', 'B']] });
   const tb = login(e, 'budi'), t1 = login(e, 'admin1'), t2 = login(e, 'admin2');
   ['adm1', 'adm2', 'bud'].forEach(function (k, i) { e.ctx.registerPushToken({ sessionToken: [t1, t2, tb][i], token: TOKEN(k), platform: 'android' }); });
   e.ctx.getNotificationSummary(t2);
@@ -939,7 +943,7 @@ test('v19 A12: usulan agenda — tanggal lampau ditolak, admin dan pengusul dika
 });
 
 test('v19: penulisan baris warga dibatalkan bila baris bergeser', function () {
-  const e = env({ warga: [['budi', '123456', 'Budi', '0812', 'Penyewa', '', '', 'user', 'true'], ['sari', '123456', 'Sari', '0813', 'Penyewa', '', '', 'user', 'true']] });
+  const e = env({ warga: [['budi', '481926', 'Budi', '0812', 'Penyewa', '', '', 'user', 'true'], ['sari', '481926', 'Sari', '0813', 'Penyewa', '', '', 'user', 'true']] });
   const sheet = e.ctx.SpreadsheetApp.getActiveSpreadsheet().getSheetByName('WargaBaru');
   assert.doesNotThrow(function () { e.ctx.assertRowOwner_(sheet, 2, 0, 'budi'); });
   e.sheets.WargaBaru.data.splice(1, 1); // baris 2 kini milik sari
@@ -1022,6 +1026,76 @@ test('v23 FAQ: kalimat lama di sheet diganti sekali; jawaban yang diubah penguru
   assert.ok(!e.ctx.jalankanPembersihanAkunHarian().faqBaru, 'tidak diulang');
 });
 
+test('v24 keamanan: username Admin tidak bisa didaftarkan, dan baris WargaBaru tidak memberi hak Admin', function () {
+  const e = env({ admins: [['admin1', '908172', 'A']] });
+  assert.strictEqual(e.ctx.registerUser({ username: 'admin1', pin: '471902', pinConfirm: '471902' }).success, false);
+  // Baris yang terlanjur dibuat sebelum v24 juga tidak bisa dipakai.
+  e.sheets.WargaBaru.data.push(['admin1', '471902', 'X', '', '', '', '', 'user', 'true']);
+  assert.strictEqual(e.ctx.loginWithPin({ username: 'admin1', pin: '471902' }).success, false);
+  assert.strictEqual(e.ctx.loginWithPin({ username: 'admin1', pin: '908172' }).user.isAdmin, true);
+});
+
+test('v24 PIN: pola mudah ditebak ditolak, PIN lama yang lemah tetap bisa masuk dan ditandai', function () {
+  const e = env({ warga: [['budi', '123456', 'Budi', '0812', 'Penyewa', '', '', 'user', 'true']] });
+  ['123456', '654321', '000000', '121212', '123123', '112233', '567890', '012345'].forEach(function (p) {
+    assert.strictEqual(e.ctx.registerUser({ username: 'baru', pin: p, pinConfirm: p }).success, false, p);
+  });
+  ['481926', '135790', '112234', '100001'].forEach(function (p) { assert.strictEqual(e.ctx.isWeakPin_(p), false, p); });
+  assert.strictEqual(e.ctx.loginWithPin({ username: 'budi', pin: '123456' }).user.pinLemah, true);
+});
+
+test('v24 login: percobaan dihitung sebelum PIN diperiksa; percobaan ke-6 ditolak walau PIN benar', function () {
+  const e = env({ warga: [['budi', '481926', 'Budi', '0812', 'Penyewa', '', '', 'user', 'true']] });
+  const asli = e.ctx.verifyStoredPin_; let hitungan = null;
+  e.ctx.verifyStoredPin_ = function (a, b) { hitungan = e.ctx.CacheService.getScriptCache().get('login-fail:budi'); return asli(a, b); };
+  assert.strictEqual(e.ctx.loginWithPin({ username: 'budi', pin: '481926' }).success, true);
+  assert.strictEqual(String(hitungan), '1', 'sudah tercatat saat PIN diperiksa');
+  for (let i = 0; i < 5; i++) assert.strictEqual(e.ctx.loginWithPin({ username: 'budi', pin: '000001' }).success, false);
+  assert.ok(/Terlalu banyak/.test(e.ctx.loginWithPin({ username: 'budi', pin: '481926' }).message));
+  assert.strictEqual(e.lockHeld(), 0);
+});
+
+test('v24 reset PIN: Admin tidak bisa mereset PIN Admin atau dirinya; Super Admin bisa', function () {
+  const e = env({ warga: [['budi', '481926', 'Budi', '0812', 'Penyewa', '', '', 'user', 'true']], admins: [['admin1', '481926', 'A'], ['admin2', '481926', 'B']] });
+  e.props.SUPER_ADMIN_USERNAME = 'boss'; e.props.SUPER_ADMIN_PIN_HASH = e.ctx.makePinHash_('481926');
+  const ta = login(e, 'admin1'), ts = login(e, 'boss');
+  ['admin2', 'ADMIN2', 'admin1', 'boss'].forEach(function (u) { assert.strictEqual(e.ctx.resetPin({ sessionToken: ta, username: u }).success, false, u); });
+  assert.strictEqual(e.ctx.resetPin({ sessionToken: ta, username: 'budi' }).success, true);
+  const r = e.ctx.resetPin({ sessionToken: ts, username: 'admin2' });
+  assert.strictEqual(e.ctx.loginWithPin({ username: 'admin2', pin: r.pin }).success, true);
+});
+
+test('v24 ganti PIN sendiri: warga, Admin, Super Admin; sesi lama dicabut, sesi baru berlaku', function () {
+  const e = env({ warga: [['budi', '481926', 'Budi', '0812', 'Penyewa', '', '', 'user', 'true'], ['admin1', '481926', 'A', '0812', 'Penyewa', '', '', 'user', 'true']], admins: [['admin1', '481926', 'A']] });
+  e.props.SUPER_ADMIN_USERNAME = 'boss'; e.props.SUPER_ADMIN_PIN_HASH = e.ctx.makePinHash_('481926');
+  ['budi', 'admin1', 'boss'].forEach(function (u) {
+    const t = login(e, u);
+    const ganti = function (a, b, c) { return e.ctx.changeMyPin({ sessionToken: t, pinLama: a, pinBaru: b, pinBaruUlang: c === undefined ? b : c }); };
+    assert.strictEqual(ganti('999000', '730518').message, 'PIN lama salah.');
+    assert.strictEqual(ganti('481926', '123456').success, false, 'lemah');
+    assert.strictEqual(ganti('481926', '730518', '730519').success, false, 'ulangan beda');
+    assert.strictEqual(ganti('481926', '481926').success, false, 'sama');
+    const r = ganti('481926', '730518');
+    assert.strictEqual(r.success, true, r.message);
+    assert.throws(function () { e.ctx.requireSession_(t); }, /dicabut/);
+    const s = e.ctx.requireSession_(r.sessionToken);
+    assert.strictEqual(s.role, { budi: 'resident', admin1: 'admin', boss: 'super_admin' }[u]);
+    assert.strictEqual(s.persistent, true);
+    assert.strictEqual(e.ctx.loginWithPin({ username: u, pin: '481926' }).success, false, 'PIN lama mati');
+    assert.strictEqual(e.ctx.loginWithPin({ username: u, pin: '730518' }).success, true);
+  });
+  assert.strictEqual(e.sheets.Admins.data[1][1], wargaRow(e, 'admin1')[1], 'kedua sheet sama');
+  assert.strictEqual(e.lockHeld(), 0);
+});
+
+test('v24 setup Super Admin tidak menghapus Script Properties lain', function () {
+  const e = env();
+  e.ctx.makePinHash_('481926'); const pepper = e.props.PIN_HASH_PEPPER; e.props.RELEASE_SECRET = 'x';
+  e.ctx.setupSuperAdminCredentials_('boss', '481926');
+  assert.ok(pepper); assert.strictEqual(e.props.PIN_HASH_PEPPER, pepper); assert.strictEqual(e.props.RELEASE_SECRET, 'x');
+  assert.strictEqual(e.ctx.loginWithPin({ username: 'boss', pin: '481926' }).user.isSuperAdmin, true);
+});
+
 test('v20 A12: kejadian agenda mingguan dan bulanan (tanggal 31 dilewati di bulan pendek)', function () {
   const e = env({});
   const occ = function (row, a, b) { return e.ctx.agendaOccurrences_(row, a, b).join(','); };
@@ -1033,7 +1107,7 @@ test('v20 A12: kejadian agenda mingguan dan bulanan (tanggal 31 dilewati di bula
 });
 
 test('v20 A12: simpan agenda berulang — validasi, kalender bulan berikutnya, kelola, ubah seri', function () {
-  const e = env({ warga: [['budi', '123456', 'Budi', '0812', 'Penyewa', '', '', 'user', 'true']], admins: [['admin1', '123456', 'A']] });
+  const e = env({ warga: [['budi', '481926', 'Budi', '0812', 'Penyewa', '', '', 'user', 'true']], admins: [['admin1', '481926', 'A']] });
   const ta = login(e, 'admin1'), tb = login(e, 'budi');
   const base = { sessionToken: ta, date: '2026-12-02', startTime: '19:00', endTime: '20:00', title: 'Ronda malam', location: 'Pos satpam', detail: '' };
   const save = function (extra) { return e.ctx.saveAgenda(Object.assign({}, base, extra)); };
@@ -1062,7 +1136,7 @@ test('v20 A12: simpan agenda berulang — validasi, kalender bulan berikutnya, k
 });
 
 test('v20 A12: pengingat agenda H-1 — penjaga pemicu, satu/banyak agenda, seri berulang, tanpa duplikat', function () {
-  const e = env({ warga: [['budi', '123456', 'Budi', '0812', 'Penyewa', '', '', 'user', 'true']], admins: [['admin1', '123456', 'A']] });
+  const e = env({ warga: [['budi', '481926', 'Budi', '0812', 'Penyewa', '', '', 'user', 'true']], admins: [['admin1', '481926', 'A']] });
   const ta = login(e, 'admin1'), tb = login(e, 'budi');
   e.ctx.registerPushToken({ sessionToken: tb, token: TOKEN('bud'), platform: 'android' });
   e.ctx.registerPushToken({ sessionToken: ta, token: TOKEN('adm'), platform: 'android' });
