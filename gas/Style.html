@@ -1080,14 +1080,15 @@
   .warga-table tr:hover { background: var(--color-pastel-100); }
 
   /* Fixed proportions reduce repeated auto-layout recalculation. */
-  .warga-table th:nth-child(1), .warga-table td:nth-child(1) { width: 13%; }
-  .warga-table th:nth-child(2), .warga-table td:nth-child(2) { width: 18%; }
-  .warga-table th:nth-child(3), .warga-table td:nth-child(3) { width: 16%; }
+  .warga-table th:nth-child(1), .warga-table td:nth-child(1) { width: 12%; }
+  .warga-table th:nth-child(2), .warga-table td:nth-child(2) { width: 15%; }
+  .warga-table th:nth-child(3), .warga-table td:nth-child(3) { width: 12%; }
   .warga-table th:nth-child(4), .warga-table td:nth-child(4) { width: 7%; }
   .warga-table th:nth-child(5), .warga-table td:nth-child(5) { width: 8%; }
-  .warga-table th:nth-child(6), .warga-table td:nth-child(6) { width: 13%; }
-  .warga-table th:nth-child(7), .warga-table td:nth-child(7) { width: 9%; }
-  .warga-table th:nth-child(8), .warga-table td:nth-child(8) { width: 16%; }
+  .warga-table th:nth-child(6), .warga-table td:nth-child(6) { width: 8%; }
+  .warga-table th:nth-child(7), .warga-table td:nth-child(7) { width: 12%; }
+  .warga-table th:nth-child(8), .warga-table td:nth-child(8) { width: 9%; }
+  .warga-table th:nth-child(9), .warga-table td:nth-child(9) { width: 17%; }
   #kepuasanTable th:nth-child(1), #kepuasanTable td:nth-child(1) { width: 14%; }
   #kepuasanTable th:nth-child(2), #kepuasanTable td:nth-child(2) { width: 18%; }
   #kepuasanTable th:nth-child(3), #kepuasanTable td:nth-child(3) { width: 22%; }
@@ -1120,7 +1121,8 @@
   .btn-admin-toggle { background: var(--color-warning-bg); color: var(--color-warning); }
 
   @media (max-width: 600px) {
-    .app-data-table, .warga-table { min-width: 680px; }
+    .app-data-table { min-width: 680px; }
+    .warga-table { min-width: 1120px; }
     .floor-unit-row { gap: 8px; }
   }
 
@@ -2248,4 +2250,27 @@
   .scope-note-footer { margin: 18px 16px 6px; background: transparent; color: var(--color-text-muted); text-align: center; padding: 0; font-size: 12px; }
   .mobile-download { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 14px 16px 0; text-align: center; font-size: 13px; }
   .mobile-download-btn { display: inline-block; min-height: 44px; padding: 11px 18px; border-radius: 12px; border: 1.5px solid var(--color-primary-deep); color: var(--color-primary-deep); font-weight: 700; text-decoration: none; }
+
+  /* v25: ikon garis, ukurannya mengikuti font-size wadahnya */
+  .ic { width: 1em; height: 1em; flex: none; display: inline-block; vertical-align: -0.14em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .beranda-card-icon .ic, .nav-btn .ic, .jenis-tile-icon .ic { stroke-width: 1.75; }
+  .beranda-card-icon { color: var(--color-primary-deep); }
+  /* v25: hak admin */
+  .access-note { margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; background: var(--color-pastel-200); color: var(--color-text-strong); font-size: 13px; line-height: 1.5; }
+  .access-editor fieldset { border: 0; padding: 0; margin: 0 0 18px; min-width: 0; }
+  .access-editor fieldset[hidden] { display: none; }
+  .access-editor legend { padding: 0; margin-bottom: 4px; font-size: 14px; font-weight: 700; color: var(--color-text-strong); }
+  .access-option { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0; min-height: 44px; font-size: 14px; line-height: 1.4; color: var(--color-text-strong); cursor: pointer; }
+  .access-option input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--color-primary-deep); }
+  .access-option small { display: block; color: var(--color-text-muted); font-size: 12px; }
+  .access-row { display: flex; flex-wrap: wrap; gap: 0 20px; }
+  .admin-card-access { margin: 6px 0 10px; font-size: 13px; line-height: 1.5; color: var(--color-text-strong); }
+  .admin-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .access-editor .field .access-option { display: flex; margin: 0; font-weight: 400; color: var(--color-text-strong); }
+  .access-editor .field .access-option small { font-weight: 400; }
+  #pageContent > .beranda-section-label { margin: 20px 0 8px; }
+  #pageContent > .beranda-section-label + .empty-state { padding: 16px 0; }
+  .nav-fab { color: var(--color-white); }
+  .warga-actions { flex-wrap: nowrap; }
+  .warga-actions .btn-small { font-size: 16px; }
 </style>

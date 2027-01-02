@@ -302,7 +302,7 @@
     const hidden = PIN_MASK_SUPPORTED ? !input.classList.contains('pin-visible') : input.type === 'password';
     if (PIN_MASK_SUPPORTED) input.classList.toggle('pin-visible', hidden);
     else input.type = hidden ? 'text' : 'password';
-    btn.innerText = hidden ? '🙈' : '👁️';
+    btn.innerHTML = hidden ? ic('eye-off') : ic('eye');
     btn.setAttribute('aria-label', hidden ? 'Sembunyikan PIN' : 'Tampilkan PIN');
   }
 
@@ -1036,8 +1036,8 @@
     const isIos = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
     const guide = '<a class="footer-link" href="' + CARA_PASANG_URL + '" target="_blank" rel="noopener">Cara pasang</a>';
     return '<div class="mobile-download">' + (isIos
-      ? '<span>📱 iPhone: buka menu Bagikan di Safari, lalu <strong>Tambah ke Layar Utama</strong>.</span>' + guide
-      : '<a class="mobile-download-btn" href="' + APK_UNDUH_URL + '" target="_blank" rel="noopener">📱 Unduh aplikasi Android (APK)</a>' + guide) +
+      ? '<span>' + ic('smartphone') + ' iPhone: buka menu Bagikan di Safari, lalu <strong>Tambah ke Layar Utama</strong>.</span>' + guide
+      : '<a class="mobile-download-btn" href="' + APK_UNDUH_URL + '" target="_blank" rel="noopener">' + ic('smartphone') + ' Unduh aplikasi Android (APK)</a>' + guide) +
       '</div>';
   }
   function renderLoginMobileLink() {
@@ -1119,6 +1119,9 @@
     suffixEl.innerHTML = unitSuffixOptions8O(parts.suffix);
     syncFloorUnit8O(prefix, prefix + 'Lantai', prefix + 'UnitSuffix', prefix + 'UnitPrefix');
   }
+
+  // v25: satu set ikon garis (Lucide, lisensi ISC, https://lucide.dev). Gambarnya ada di sprite Index.html.
+  function ic(name) { return '<svg class="ic" aria-hidden="true" focusable="false"><use href="#i-' + name + '"></use></svg>'; }
 
   // Centralized escaping for values that originate in Sheets or user input.
   function escapeHtml(value) {
@@ -1253,7 +1256,7 @@
   }
 
   function pendingWorkHTML(pending) {
-    let html = '<section class="pending-work-section" aria-labelledby="pendingWorkTitle"><h2 class="pending-work-title" id="pendingWorkTitle">⏳ Perlu Tindakan</h2>';
+    let html = '<section class="pending-work-section" aria-labelledby="pendingWorkTitle"><h2 class="pending-work-title" id="pendingWorkTitle">' + ic('hourglass') + ' Perlu Tindakan</h2>';
     if (pending === null) return html + '<div class="spinner">Memuat daftar tugas…</div></section>';
     if (pending && pending.error) return html + '<div class="empty-state">Daftar tugas tertunda gagal dimuat.</div></section>';
     function ageBadge(days) {
@@ -1261,16 +1264,16 @@
       return '<span class="pending-work-age' + (age >= PENDING_WORK_WARN_DAYS ? ' is-overdue' : '') + '">' + (age === 0 ? 'hari ini' : age + ' hari') + '</span>';
     }
     const groups = [
-      { data: pending && pending.aspirasi, icon: '📝', title: 'Aspirasi belum diselesaikan', page: 'admin',
+      { data: pending && pending.aspirasi, icon: ic('file-text'), title: 'Aspirasi belum diselesaikan', page: 'admin',
         main: function (item) { return '#' + item.id + ' · ' + (item.jenis || '-') + (item.kategori ? ' — ' + item.kategori : ''); },
         sub: function (item) { return item.status + (item.prioritas ? ' · prioritas ' + item.prioritas : ''); } },
-      { data: pending && pending.resetPin, icon: '🔑', title: 'Permintaan Reset PIN menunggu', page: 'kelolaWarga',
+      { data: pending && pending.resetPin, icon: ic('key-round'), title: 'Permintaan Reset PIN menunggu', page: 'kelolaWarga',
         main: function (item) { return item.nama || item.username || 'Akun warga'; },
         sub: function (item) { return item.username ? '@' + item.username : 'Reset PIN'; } },
-      { data: pending && pending.feedback, icon: '💡', title: 'Masukan aplikasi belum ditinjau', page: 'customized',
+      { data: pending && pending.feedback, icon: ic('lightbulb'), title: 'Masukan aplikasi belum ditinjau', page: 'customized',
         main: function (item) { return item.kategori || 'Masukan'; },
         sub: function (item) { return item.username ? '@' + item.username : 'Masukan warga'; } },
-      { data: pending && pending.agendaUsulan, icon: '📅', title: 'Usulan agenda menunggu', page: 'kelolaAgenda', kind: 'agenda',
+      { data: pending && pending.agendaUsulan, icon: ic('calendar-days'), title: 'Usulan agenda menunggu', page: 'kelolaAgenda', kind: 'agenda',
         main: function (item) { return item.judul || 'Usulan agenda'; },
         sub: function (item) { return item.tanggal ? 'untuk ' + item.tanggal : 'Usulan warga'; } }
     ];
@@ -1310,16 +1313,16 @@
     function paint() {
       if (currentPage !== started || summary === null) return;
       const items = [];
-      if (summary.aspirasi > 0) items.push({ icon: '📝', label: 'Aspirasi Baru', count: summary.aspirasi, page: 'admin' });
-      if (summary.resetPin > 0) items.push({ icon: '🔑', label: 'Permintaan Reset PIN — buka Kelola Warga', count: summary.resetPin, page: 'kelolaWarga' });
-      if (summary.agendaUsulan > 0) items.push({ icon: '📅', label: 'Usulan Agenda Baru', count: summary.agendaUsulan, page: 'kelolaAgenda' });
-      if (summary.kepuasan > 0) items.push({ icon: '⭐', label: 'Respon Kepuasan Baru', count: summary.kepuasan, page: 'kelolaKepuasan' });
-      if (summary.warga > 0) items.push({ icon: '👥', label: 'Data Warga Diperbarui', count: summary.warga, page: 'kelolaWarga' });
-      if (summary.anomaliWarga > 0) items.push({ icon: '⚠️', label: 'Data Warga Perlu Diverifikasi', count: summary.anomaliWarga, page: 'kelolaWarga' });
-      if (summary.nomorPenting > 0) items.push({ icon: '📇', label: 'Nomor Penting Diperbarui', count: summary.nomorPenting, page: 'kelolaNomorPenting' });
-      if (summary.nomorDarurat > 0) items.push({ icon: '🚨', label: 'Nomor Darurat Diperbarui', count: summary.nomorDarurat, page: 'kelolaNomorDarurat' });
-      if (currentUser.isSuperAdmin && summary.admin > 0) items.push({ icon: '🔐', label: 'Data Admin Diperbarui', count: summary.admin, page: 'kelolaAdmin' });
-      if (canSeeDiagnostics() && errorSummary.unread > 0) items.push({ icon: '🩺', label: 'Log Sistem', count: errorSummary.unread, page: 'diagnostics' });
+      if (summary.aspirasi > 0) items.push({ icon: ic('file-text'), label: 'Aspirasi Baru', count: summary.aspirasi, page: 'admin' });
+      if (summary.resetPin > 0) items.push({ icon: ic('key-round'), label: 'Permintaan Reset PIN — buka Kelola Warga', count: summary.resetPin, page: 'kelolaWarga' });
+      if (summary.agendaUsulan > 0) items.push({ icon: ic('calendar-days'), label: 'Usulan Agenda Baru', count: summary.agendaUsulan, page: 'kelolaAgenda' });
+      if (summary.kepuasan > 0) items.push({ icon: ic('star'), label: 'Respon Kepuasan Baru', count: summary.kepuasan, page: 'kelolaKepuasan' });
+      if (summary.warga > 0) items.push({ icon: ic('users'), label: 'Data Warga Diperbarui', count: summary.warga, page: 'kelolaWarga' });
+      if (summary.anomaliWarga > 0) items.push({ icon: ic('triangle-alert'), label: 'Data Warga Perlu Diverifikasi', count: summary.anomaliWarga, page: 'kelolaWarga' });
+      if (summary.nomorPenting > 0) items.push({ icon: ic('book-user'), label: 'Nomor Penting Diperbarui', count: summary.nomorPenting, page: 'kelolaNomorPenting' });
+      if (summary.nomorDarurat > 0) items.push({ icon: ic('siren'), label: 'Nomor Darurat Diperbarui', count: summary.nomorDarurat, page: 'kelolaNomorDarurat' });
+      if (currentUser.isSuperAdmin && summary.admin > 0) items.push({ icon: ic('user-cog'), label: 'Data Admin Diperbarui', count: summary.admin, page: 'kelolaAdmin' });
+      if (canSeeDiagnostics() && errorSummary.unread > 0) items.push({ icon: ic('activity'), label: 'Log Sistem', count: errorSummary.unread, page: 'diagnostics' });
       let html = getTopBar('Notifikasi') + '<div class="page-title">Notifikasi</div>';
       if (summary.kapasitas && summary.kapasitas.level !== 'ok') html += capacityWarningHTML(summary.kapasitas);
       if (items.length > 0) html += '<div class="notification-actions"><button type="button" class="btn-small btn-notification" id="btnMarkAllNotifications" onclick="markAllNotificationsOnPage()">Tandai semua dibaca</button></div>';
@@ -1481,7 +1484,7 @@
         document.getElementById('feedbackMasukan').value = '';
         loadMyAppFeedback();
         loadResidentNotificationBadge();
-        resultBox.innerHTML = '<div class="login-success-box" style="margin-top:12px;">✅ Terima kasih. Masukan Anda sudah diterima. Lihat statusnya di tab Riwayat Saya.</div>';
+        resultBox.innerHTML = '<div class="login-success-box" style="margin-top:12px;">' + ic('circle-check') + ' Terima kasih. Masukan Anda sudah diterima. Lihat statusnya di tab Riwayat Saya.</div>';
       })
       .withFailureHandler(function (err) { btn.disabled = false; btn.innerText = 'Kirim Masukan'; showAppNotice('Gagal mengirim: ' + err.message); })
       .submitAppFeedback({ kategori: kategori, masukan: masukan, nama: currentUser.name || '', sessionToken: currentUser.sessionToken });
@@ -1571,8 +1574,8 @@
           (canEdit ? '<div class="faq-admin-actions">' +
             '<button type="button" aria-label="Naikkan" ' + (index ? '' : 'disabled') + ' onclick="moveFaq(' + idArg + ',-1)">↑</button>' +
             '<button type="button" aria-label="Turunkan" ' + (index < items.length - 1 ? '' : 'disabled') + ' onclick="moveFaq(' + idArg + ',1)">↓</button>' +
-            '<button type="button" aria-label="Ubah" onclick="openFaqForm(' + idArg + ')">✏️</button>' +
-            '<button type="button" aria-label="Hapus" onclick="deleteFaq(' + idArg + ')">🗑️</button></div>' : '') +
+            '<button type="button" aria-label="Ubah" onclick="openFaqForm(' + idArg + ')">' + ic('pencil') + '</button>' +
+            '<button type="button" aria-label="Hapus" onclick="deleteFaq(' + idArg + ')">' + ic('trash-2') + '</button></div>' : '') +
         '</div>';
       }).join('') + '</section>';
     }).join('');
@@ -2536,17 +2539,17 @@
 
   function renderUserMenu(forAdmin) {
     let cards = [
-      ['form', '✏️', 'Aspirasi Saya', 'Kirim aspirasi atau masukan'],
-      ['riwayat', '🕐', 'Riwayat Saya', 'Lihat perkembangan aspirasi'],
-      ['kontakDarurat', '🚨', 'Kontak Darurat', 'Nomor untuk keadaan darurat'],
-      ['kontakPenting', '📇', 'Kontak Penting', 'Nomor penting di lingkungan'],
-      ['profil', '👤', 'Profil Saya', 'Perbarui data dan nomor WhatsApp'],
-      ['jelajahSekitar', '🧭', 'Jelajah Sekitar', 'Cari dan bagikan rekomendasi'],
-      ['papanTindakLanjut', '📊', 'Papan Tindak Lanjut', 'Perkembangan aspirasi fasilitas bersama'],
-      ['apresiasi', '💚', 'Dinding Apresiasi', 'Ucapan terima kasih warga'],
-      ['kalenderKerja', '🗓️', 'Kalender Kerja', 'Lihat agenda warga'],
-      ['feedback', '💡', 'Masukan Pengembangan', 'Sampaikan ide atau kendala aplikasi'],
-      ['faq', '❓', 'Bantuan & FAQ', 'Arti fitur dan cara memakai aplikasi']
+      ['form', ic('pencil'), 'Aspirasi Saya', 'Kirim aspirasi atau masukan'],
+      ['riwayat', ic('history'), 'Riwayat Saya', 'Lihat perkembangan aspirasi'],
+      ['kontakDarurat', ic('siren'), 'Kontak Darurat', 'Nomor untuk keadaan darurat'],
+      ['kontakPenting', ic('book-user'), 'Kontak Penting', 'Nomor penting di lingkungan'],
+      ['profil', ic('user'), 'Profil Saya', 'Perbarui data dan nomor WhatsApp'],
+      ['jelajahSekitar', ic('compass'), 'Jelajah Sekitar', 'Cari dan bagikan rekomendasi'],
+      ['papanTindakLanjut', ic('chart-column'), 'Papan Tindak Lanjut', 'Perkembangan aspirasi fasilitas bersama'],
+      ['apresiasi', ic('heart-handshake'), 'Dinding Apresiasi', 'Ucapan terima kasih warga'],
+      ['kalenderKerja', ic('calendar-days'), 'Kalender Kerja', 'Lihat agenda warga'],
+      ['feedback', ic('lightbulb'), 'Masukan Pengembangan', 'Sampaikan ide atau kendala aplikasi'],
+      ['faq', ic('circle-help'), 'Bantuan & FAQ', 'Arti fitur dan cara memakai aplikasi']
     ];
     if (forAdmin) cards = cards.filter(function (item) { return item[0] !== 'feedback'; });
     const pageName = forAdmin ? 'Layanan Warga' : 'Menu';
@@ -2576,12 +2579,12 @@
         '<span class="beranda-card-icon" aria-hidden="true">' + icon + '</span><span class="beranda-card-title">' + title + (badgeKey ? notificationBadge(badgeKey) : '') + '</span></button>';
     }
     const groups = [
-      { label: 'Warga dan pengurus', cards: card('kelolaWarga', '👥', 'Kelola Warga', 'warga') + card('kelolaAdmin', '🔐', 'Kelola Admin', 'admin') },
-      { label: 'Aspirasi dan informasi', cards: card('admin', '🛡️', 'Kelola Aspirasi', 'aspirasi') + card('kelolaKepuasan', '⭐', 'Kelola Kepuasan', 'kepuasan') +
-          card('kelolaAgenda', '🗓️', 'Kelola Agenda') + card('kelolaPengumuman', '📢', 'Kirim Pengumuman') },
-      { label: 'Kontak dan Jelajah', cards: card('kelolaNomorPenting', '📇', 'Nomor Penting', 'nomorPenting') + card('kelolaNomorDarurat', '🚨', 'Nomor Darurat', 'nomorDarurat') +
-          card('kelolaJelajah', '🧭', 'Kelola Jelajah') },
-      { label: 'Aplikasi', cards: card('customized', '🎨', 'Kelola Aplikasi') + card('diagnostics', '🩺', 'Log Sistem') + card('logPengelolaan', '📋', 'Log Pengelolaan') + card('kelolaFaq', '❓', 'Kelola FAQ') }
+      { label: 'Warga dan pengurus', cards: card('kelolaWarga', ic('users'), 'Kelola Warga', 'warga') + card('kelolaAdmin', ic('user-cog'), 'Kelola Admin', 'admin') },
+      { label: 'Aspirasi dan informasi', cards: card('admin', ic('shield-check'), 'Kelola Aspirasi', 'aspirasi') + card('kelolaKepuasan', ic('star'), 'Kelola Kepuasan', 'kepuasan') +
+          card('kelolaAgenda', ic('calendar-days'), 'Kelola Agenda') + card('kelolaPengumuman', ic('megaphone'), 'Kirim Pengumuman') },
+      { label: 'Kontak dan Jelajah', cards: card('kelolaNomorPenting', ic('book-user'), 'Nomor Penting', 'nomorPenting') + card('kelolaNomorDarurat', ic('siren'), 'Nomor Darurat', 'nomorDarurat') +
+          card('kelolaJelajah', ic('compass'), 'Kelola Jelajah') },
+      { label: 'Aplikasi', cards: card('customized', ic('palette'), 'Kelola Aplikasi') + card('diagnostics', ic('activity'), 'Log Sistem') + card('logPengelolaan', ic('clipboard-list'), 'Log Pengelolaan') + card('kelolaFaq', ic('circle-help'), 'Kelola FAQ') }
     ];
     let cards = '';
     groups.forEach(function (group) {
@@ -2610,7 +2613,7 @@
         const item = result && result.pengumuman;
         if (!slot || !item) return;
         slot.innerHTML = '<section class="home-pengumuman" aria-label="Pengumuman pengurus">' +
-          '<div class="home-pengumuman-head"><span aria-hidden="true">📢</span><strong>' + escapeHtml(item.judul) + '</strong></div>' +
+          '<div class="home-pengumuman-head"><span aria-hidden="true">' + ic('megaphone') + '</span><strong>' + escapeHtml(item.judul) + '</strong></div>' +
           '<p class="home-pengumuman-body">' + escapeHtml(item.isi) + '</p>' +
           '<div class="home-pengumuman-meta">Pengumuman pengurus · ' + escapeHtml(formatPengumumanTime(item.dikirimPada)) + '</div></section>';
       })
@@ -2748,7 +2751,7 @@
       ? '<button type="button" class="btn-small btn-primary" onclick="installFromCard()">Pasang</button>'
       : '<span class="install-card-hint">Ketuk <strong>Bagikan</strong>, lalu <strong>Tambah ke Layar Utama</strong>.</span>';
     slot.innerHTML = '<div class="card install-card" role="region" aria-label="Pasang di layar utama">' +
-      '<div class="card-title" style="font-size:16px;margin-bottom:6px;">📲 Pasang di layar utama</div>' +
+      '<div class="card-title" style="font-size:16px;margin-bottom:6px;">' + ic('smartphone') + ' Pasang di layar utama</div>' +
       '<p style="margin:0 0 10px;">Buka Teras WAP langsung dari ikon di HP, tanpa mencari tautan lagi.</p>' +
       '<div class="install-card-actions" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">' + how +
         '<a class="footer-link" href="' + CARA_PASANG_URL + '" target="_blank" rel="noopener">Cara pasang</a>' +
@@ -2899,8 +2902,8 @@
     let cards = events.length ? events.map(function (event) {
       return '<article class="agenda-event-card' + (event.active ? '' : ' is-archived') + '"><div class="agenda-event-top"><h3>' + escapeHtml(event.title) + '</h3>' +
         (event.active ? '' : '<span class="badge">Diarsipkan</span>') + '</div>' +
-        '<div class="agenda-event-time">🕒 ' + escapeHtml(agendaTimeRange(event)) + (event.location ? ' · 📍 ' + escapeHtml(event.location) : '') + '</div>' +
-        (event.repeatLabel ? '<div class="agenda-repeat-label">🔁 ' + escapeHtml(event.repeatLabel) + '</div>' : '') +
+        '<div class="agenda-event-time">' + ic('clock') + ' ' + escapeHtml(agendaTimeRange(event)) + (event.location ? ' · ' + ic('map-pin') + ' ' + escapeHtml(event.location) : '') + '</div>' +
+        (event.repeatLabel ? '<div class="agenda-repeat-label">' + ic('rotate-ccw') + ' ' + escapeHtml(event.repeatLabel) + '</div>' : '') +
         (event.detail ? '<p>' + escapeHtml(event.detail) + '</p>' : '') +
       '</article>';
     }).join('') : '<div class="empty-state agenda-no-events">Belum ada agenda pada tanggal ini.</div>';
@@ -3071,7 +3074,7 @@
     const idArg = escapeAttr(JSON.stringify(String(item.id)));
     const status = item.active ? 'Aktif' : 'Diarsipkan';
     const range = agendaTimeRange(item);
-    return '<article class="agenda-management-card' + (item.active ? '' : ' is-archived') + '"><div class="agenda-management-card-top"><div><h3>' + escapeHtml(item.title) + '</h3><div class="agenda-event-time">' + escapeHtml(item.date) + ' · ' + escapeHtml(range) + ' WIB' + (item.location ? ' · ' + escapeHtml(item.location) : '') + '</div>' + (item.repeatLabel ? '<div class="agenda-repeat-label">🔁 ' + escapeHtml(item.repeatLabel) + '</div>' : '') + '</div><span class="agenda-management-status ' + (item.active ? 'is-active' : 'is-archived') + '">' + status + '</span></div>' +
+    return '<article class="agenda-management-card' + (item.active ? '' : ' is-archived') + '"><div class="agenda-management-card-top"><div><h3>' + escapeHtml(item.title) + '</h3><div class="agenda-event-time">' + escapeHtml(item.date) + ' · ' + escapeHtml(range) + ' WIB' + (item.location ? ' · ' + escapeHtml(item.location) : '') + '</div>' + (item.repeatLabel ? '<div class="agenda-repeat-label">' + ic('rotate-ccw') + ' ' + escapeHtml(item.repeatLabel) + '</div>' : '') + '</div><span class="agenda-management-status ' + (item.active ? 'is-active' : 'is-archived') + '">' + status + '</span></div>' +
       (item.detail ? '<p>' + escapeHtml(item.detail) + '</p>' : '') +
       '<div class="agenda-management-actions"><button type="button" class="btn-small" onclick="openAgendaForm(' + idArg + ',\'\')">Edit</button><button type="button" class="btn-small" onclick="setAgendaActive(' + idArg + ',' + (!item.active) + ')">' + (item.active ? 'Arsipkan' : 'Pulihkan') + '</button></div></article>';
   }
@@ -3138,10 +3141,10 @@
     const globalColor = getKepuasanColor(globalSkor);
 
     const kategoriMap = {
-      'Pengelola Gedung': { short: 'TK BM', icon: '🏢' },
-      'Pengelola Parkir': { short: 'TK PM', icon: '🅿️' },
-      'Pengelola Food Court': { short: 'TK FCM', icon: '🍽️' },
-      'Paguyuban': { short: 'TK Paguyuban', icon: '🤝' }
+      'Pengelola Gedung': { short: 'TK BM', icon: ic('building-2') },
+      'Pengelola Parkir': { short: 'TK PM', icon: ic('square-parking') },
+      'Pengelola Food Court': { short: 'TK FCM', icon: ic('utensils') },
+      'Paguyuban': { short: 'TK Paguyuban', icon: ic('handshake') }
     };
 
     let kategoriHTML = '';
@@ -3165,7 +3168,7 @@
       '</div>' +
       '<div class="kepuasan-kategori-row">' + kategoriHTML + '</div>' +
       '<div class="kepuasan-link" onclick="navigateTo(\'kepuasan\')">' +
-        '✏️ Masukkan Tingkat Kepuasan Anda' +
+        '' + ic('pencil') + ' Masukkan Tingkat Kepuasan Anda' +
       '</div>' +
     '</div>';
 
@@ -3193,10 +3196,10 @@
 
   function buildKepuasanFormHTML(sudahList) {
     const kategoriList = [
-      { key: 'Pengelola Gedung', label: '🏢 Pengelola Gedung', desc: 'Kebersihan, keamanan, dan pemeliharaan gedung' },
-      { key: 'Pengelola Parkir', label: '🅿️ Pengelola Parkir', desc: 'Kenyamanan dan keamanan area parkir' },
-      { key: 'Pengelola Food Court', label: '🍽️ Pengelola Food Court', desc: 'Kebersihan, variasi menu, dan pelayanan' },
-      { key: 'Paguyuban', label: '🤝 Paguyuban', desc: 'Kegiatan warga dan kebersamaan penghuni' }
+      { key: 'Pengelola Gedung', label: '' + ic('building-2') + ' Pengelola Gedung', desc: 'Kebersihan, keamanan, dan pemeliharaan gedung' },
+      { key: 'Pengelola Parkir', label: '' + ic('square-parking') + ' Pengelola Parkir', desc: 'Kenyamanan dan keamanan area parkir' },
+      { key: 'Pengelola Food Court', label: '' + ic('utensils') + ' Pengelola Food Court', desc: 'Kebersihan, variasi menu, dan pelayanan' },
+      { key: 'Paguyuban', label: '' + ic('handshake') + ' Paguyuban', desc: 'Kegiatan warga dan kebersamaan penghuni' }
     ];
 
     let html = getTopBar('Kepuasan Layanan') +
@@ -3211,7 +3214,7 @@
             '<span class="badge badge-sudah">Sudah Dinilai</span>' +
           '</div>' +
           '<div class="kepuasan-card-desc">' + item.desc + '</div>' +
-          '<div class="kepuasan-card-locked">🔒 Anda sudah memberikan penilaian minggu ini</div>' +
+          '<div class="kepuasan-card-locked">' + ic('lock') + ' Anda sudah memberikan penilaian minggu ini</div>' +
         '</div>';
       } else {
         html += '<div class="card kepuasan-card" id="card_' + item.key.replace(/\\s/g, '') + '">' +
@@ -3298,10 +3301,10 @@
     const globalColor = getKepuasanColor(rekap.global);
 
     const kategoriMap = {
-      'Pengelola Gedung': { short: 'TK BM', icon: '🏢' },
-      'Pengelola Parkir': { short: 'TK PM', icon: '🅿️' },
-      'Pengelola Food Court': { short: 'TK FCM', icon: '🍽️' },
-      'Paguyuban': { short: 'TK Paguyuban', icon: '🤝' }
+      'Pengelola Gedung': { short: 'TK BM', icon: ic('building-2') },
+      'Pengelola Parkir': { short: 'TK PM', icon: ic('square-parking') },
+      'Pengelola Food Court': { short: 'TK FCM', icon: ic('utensils') },
+      'Paguyuban': { short: 'TK Paguyuban', icon: ic('handshake') }
     };
 
     let kategoriHTML = '';
@@ -3326,7 +3329,7 @@
           '<div class="kepuasan-global-skor" style="color:' + globalColor + '">' + globalSkala5 + '</div>' +
         '</div>' +
         '<div class="kepuasan-kategori-row">' + kategoriHTML + '</div>' +
-        '<div class="kepuasan-responden">👥 Jumlah Responden: ' + (rekap.jumlahResponden || 0) + ' orang</div>' +
+        '<div class="kepuasan-responden">' + ic('users') + ' Jumlah Responden: ' + (rekap.jumlahResponden || 0) + ' orang</div>' +
       '</div>' +
       '<div class="page-title" style="margin-top:20px;font-size:16px;">Detail Penilaian</div>' +
       '<div style="margin-bottom:12px;">' +
@@ -3426,7 +3429,7 @@
     const prefillWA = currentUser.nomorWhatsApp || '';
 
     const html = getTopBar('Aspirasi') +
-      '<div class="greeting-title">Selamat ' + sapaan + ', ' + namaDisplay + ' 👋</div>' +
+      '<div class="greeting-title">Selamat ' + sapaan + ', ' + namaDisplay + '</div>' +
       '<p class="scope-note">Aspirasi diterima Paguyuban warga WAP, bukan langsung ke Tenant Relation WAP. Segala aspirasi akan dibantu push ke para Pengelola agar lebih cepat ditindaklanjuti dan diawasi bersama.</p>' +
       '<div class="greeting-subtitle">Mau mengajukan aspirasi apa?</div>' +
 
@@ -3469,9 +3472,9 @@
       '<div class="field">' +
         '<label>Jenis Aspirasi</label>' +
         '<div class="radio-group jenis-group">' +
-          '<div class="radio-option radio-option-lg jenis-tile" data-value="Masukan" onclick="onJenisClick(this)"><span class="jenis-tile-icon" aria-hidden="true">💡</span><span>Masukan</span></div>' +
-          '<div class="radio-option radio-option-lg jenis-tile" data-value="Kritik" onclick="onJenisClick(this)"><span class="jenis-tile-icon" aria-hidden="true">⚠️</span><span>Kritik</span></div>' +
-          '<div class="radio-option radio-option-lg jenis-tile" data-value="Pengaduan" onclick="onJenisClick(this)"><span class="jenis-tile-icon" aria-hidden="true">📝</span><span>Pengaduan</span></div>' +
+          '<div class="radio-option radio-option-lg jenis-tile" data-value="Masukan" onclick="onJenisClick(this)"><span class="jenis-tile-icon" aria-hidden="true">' + ic('lightbulb') + '</span><span>Masukan</span></div>' +
+          '<div class="radio-option radio-option-lg jenis-tile" data-value="Kritik" onclick="onJenisClick(this)"><span class="jenis-tile-icon" aria-hidden="true">' + ic('triangle-alert') + '</span><span>Kritik</span></div>' +
+          '<div class="radio-option radio-option-lg jenis-tile" data-value="Pengaduan" onclick="onJenisClick(this)"><span class="jenis-tile-icon" aria-hidden="true">' + ic('file-text') + '</span><span>Pengaduan</span></div>' +
         '</div>' +
       '</div>' +
 
@@ -3507,14 +3510,14 @@
         '<label>Kesediaan Swadaya</label>' +
         '<p style="font-size:12px;color:var(--color-text-muted);margin-bottom:8px;">Apakah Anda bersedia ikut swadaya/membantu menyelesaikan aspirasi ini?</p>' +
         '<div class="radio-group">' +
-          '<div class="radio-option" data-value="Ya" onclick="onSwadayaClick(this)">✅ Ya, saya bersedia</div>' +
-          '<div class="radio-option" data-value="Tidak" onclick="onSwadayaClick(this)">❌ Tidak</div>' +
+          '<div class="radio-option" data-value="Ya" onclick="onSwadayaClick(this)">Ya, saya bersedia</div>' +
+          '<div class="radio-option" data-value="Tidak" onclick="onSwadayaClick(this)">Tidak</div>' +
         '</div>' +
         '<input type="hidden" id="f_swadaya" value="">' +
       '</div>' +
 
       '<div class="warning-box">' +
-        '⚠️ Mohon periksa kembali seluruh data yang telah Anda isi. Pastikan sudah benar sebelum menekan tombol Simpan.' +
+        '' + ic('triangle-alert') + ' Mohon periksa kembali seluruh data yang telah Anda isi. Pastikan sudah benar sebelum menekan tombol Simpan.' +
       '</div>' +
 
       '<button class="btn-primary" id="btnSubmit" onclick="submitForm()">Simpan</button>' +
@@ -3795,7 +3798,7 @@
   // ===================================================================
   // v19: DINDING APRESIASI (terpisah dari Aspirasi)
   // ===================================================================
-  const APRESIASI_ICON = { 'Keamanan': '🛡️', 'Kebersihan': '🧹', 'Teknisi': '🔧', 'Pengelola': '🏢', 'Pengurus': '🤝', 'Sesama warga': '🏠' };
+  const APRESIASI_ICON = { 'Keamanan': ic('shield-check'), 'Kebersihan': ic('brush-cleaning'), 'Teknisi': ic('wrench'), 'Pengelola': ic('building-2'), 'Pengurus': ic('handshake'), 'Sesama warga': ic('house') };
   let apresiasiData = null;
   let apresiasiFilter = 'Semua';
   let apresiasiDraftTarget = '';
@@ -3829,7 +3832,7 @@
     else html += '<div class="apresiasi-list">' + items.map(function (it) {
       const idArg = escapeAttr(JSON.stringify(String(it.id)));
       return '<article class="apresiasi-card">' +
-        '<div class="apresiasi-to"><span class="apresiasi-icon" aria-hidden="true">' + (APRESIASI_ICON[it.untuk] || '💚') + '</span><span><small>Untuk</small><strong>' + escapeHtml(it.untukDetail || it.untuk) + '</strong>' + (it.untukDetail ? '<small class="apresiasi-cat">' + escapeHtml(it.untuk) + '</small>' : '') + '</span></div>' +
+        '<div class="apresiasi-to"><span class="apresiasi-icon" aria-hidden="true">' + (APRESIASI_ICON[it.untuk] || ic('heart-handshake')) + '</span><span><small>Untuk</small><strong>' + escapeHtml(it.untukDetail || it.untuk) + '</strong>' + (it.untukDetail ? '<small class="apresiasi-cat">' + escapeHtml(it.untuk) + '</small>' : '') + '</span></div>' +
         '<p class="apresiasi-text">' + escapeHtml(it.pesan) + '</p>' +
         '<div class="apresiasi-foot"><span>dari ' + escapeHtml(it.milikSaya ? 'Anda' : it.dari) + (it.waktu ? ' · ' + escapeHtml(it.waktu) : '') + '</span>' +
         '<span class="apresiasi-actions">' +
@@ -3913,7 +3916,7 @@
     content.innerHTML = getTopBar('Riwayat') + '<div class="page-title">Riwayat Aspirasi Saya</div><div class="status-tabs"><button type="button" class="status-tab active" data-user-tab="Dibaca" onclick="setUserHistoryTab(\'Dibaca\')">Dibaca</button><button type="button" class="status-tab" data-user-tab="Diselesaikan" onclick="setUserHistoryTab(\'Diselesaikan\')">Diselesaikan</button><button type="button" class="status-tab" data-user-tab="Ditolak" onclick="setUserHistoryTab(\'Ditolak\')">Ditolak</button></div><div id="userHistoryRows"></div>' + getCopyrightFooter(); renderUserHistoryRows();
   }
   function setUserHistoryTab(tab) { userHistoryTab = tab; document.querySelectorAll('[data-user-tab]').forEach(function (b) { b.classList.toggle('active', b.dataset.userTab === tab); }); renderUserHistoryRows(); }
-  function renderUserHistoryRows() { const box = document.getElementById('userHistoryRows'); if (!box) return; const rows = (window._userHistoryList || []).filter(function (item) { return (item.statusAspirasi === 'Baru' ? 'Dibaca' : item.statusAspirasi) === userHistoryTab; }); if (!rows.length) { box.innerHTML = '<div class="empty-state">Belum ada aspirasi pada tab ini.</div>'; return; } box.innerHTML = rows.map(function (item) { const status = item.statusAspirasi === 'Diselesaikan' ? 'Diselesaikan' : item.statusAspirasi === 'Ditolak' ? 'Ditolak' : 'Dibaca'; return '<div class="card"><div class="card-top"><div class="card-title">' + escapeHtml(item.jenisAspirasi) + ' — ' + escapeHtml(item.kategori) + '</div><span class="badge ' + (status === 'Diselesaikan' ? 'badge-sudah' : 'badge-belum') + '">' + status + '</span></div><div class="card-date">' + escapeHtml(item.timestamp) + (item.prioritas ? ' · Prioritas ' + escapeHtml(item.prioritas) : '') + '</div><div class="card-detail">' + escapeHtml(item.detailAspirasi) + '</div>' + ((item.lokasiMasalah || item.lokasiMasalahDetail) ? '<div class="card-detail issue-location-summary"><strong>📍 Lokasi masalah:</strong> ' + escapeHtml([item.lokasiMasalah, item.lokasiMasalahDetail].filter(Boolean).join(' · ')) + '</div>' : '') + (item.catatanTindakLanjut ? '<div class="card-detail"><strong>Catatan Admin:</strong> ' + escapeHtml(item.catatanTindakLanjut) + '</div>' : '') + (item.catatanPenolakan ? '<div class="card-detail"><strong>Alasan penolakan:</strong> ' + escapeHtml(item.catatanPenolakan) + '</div>' : '') + (item.fotoTindakLanjut ? '<div class="card-detail"><button type="button" class="btn-small btn-notification" onclick="loadFollowupPhoto(' + escapeAttr(JSON.stringify(String(item.id))) + ')">📷 Lihat foto tindak lanjut</button></div>' : '') + (item.tampilDiPapan ? '<div class="papan-owner-note"><span>Tampil di Papan Tindak Lanjut tanpa nama dan unit Anda.</span><button type="button" class="btn-small" onclick="hideMyAspirasiFromPapanUI(' + escapeAttr(JSON.stringify(String(item.id))) + ')">Sembunyikan dari papan</button></div>' : '') + '</div>'; }).join(''); }
+  function renderUserHistoryRows() { const box = document.getElementById('userHistoryRows'); if (!box) return; const rows = (window._userHistoryList || []).filter(function (item) { return (item.statusAspirasi === 'Baru' ? 'Dibaca' : item.statusAspirasi) === userHistoryTab; }); if (!rows.length) { box.innerHTML = '<div class="empty-state">Belum ada aspirasi pada tab ini.</div>'; return; } box.innerHTML = rows.map(function (item) { const status = item.statusAspirasi === 'Diselesaikan' ? 'Diselesaikan' : item.statusAspirasi === 'Ditolak' ? 'Ditolak' : 'Dibaca'; return '<div class="card"><div class="card-top"><div class="card-title">' + escapeHtml(item.jenisAspirasi) + ' — ' + escapeHtml(item.kategori) + '</div><span class="badge ' + (status === 'Diselesaikan' ? 'badge-sudah' : 'badge-belum') + '">' + status + '</span></div><div class="card-date">' + escapeHtml(item.timestamp) + (item.prioritas ? ' · Prioritas ' + escapeHtml(item.prioritas) : '') + '</div><div class="card-detail">' + escapeHtml(item.detailAspirasi) + '</div>' + ((item.lokasiMasalah || item.lokasiMasalahDetail) ? '<div class="card-detail issue-location-summary"><strong>' + ic('map-pin') + ' Lokasi masalah:</strong> ' + escapeHtml([item.lokasiMasalah, item.lokasiMasalahDetail].filter(Boolean).join(' · ')) + '</div>' : '') + (item.catatanTindakLanjut ? '<div class="card-detail"><strong>Catatan Admin:</strong> ' + escapeHtml(item.catatanTindakLanjut) + '</div>' : '') + (item.catatanPenolakan ? '<div class="card-detail"><strong>Alasan penolakan:</strong> ' + escapeHtml(item.catatanPenolakan) + '</div>' : '') + (item.fotoTindakLanjut ? '<div class="card-detail"><button type="button" class="btn-small btn-notification" onclick="loadFollowupPhoto(' + escapeAttr(JSON.stringify(String(item.id))) + ')">' + ic('camera') + ' Lihat foto tindak lanjut</button></div>' : '') + (item.tampilDiPapan ? '<div class="papan-owner-note"><span>Tampil di Papan Tindak Lanjut tanpa nama dan unit Anda.</span><button type="button" class="btn-small" onclick="hideMyAspirasiFromPapanUI(' + escapeAttr(JSON.stringify(String(item.id))) + ')">Sembunyikan dari papan</button></div>' : '') + '</div>'; }).join(''); }
 
   // ===================================================================
   // KONTAK (Nomor Penting + Nomor Darurat)
@@ -3958,7 +3961,7 @@
         const groups = KONTAK_PENTING_KATEGORI.map(function (name) {
           return { name: name, items: npList.filter(function (item) { return normalizeKontakKategori(item.Kategori) === name; }) };
         }).filter(function (group) { return group.items.length; });
-        const icons = { Pengelola: '🏢', Keamanan: '🛡️', Lainnya: '📇' };
+        const icons = { Pengelola: ic('building-2'), Keamanan: ic('shield-check'), Lainnya: ic('book-user') };
         if (groups.length <= 1) {
           html += '<div class="kontak-grid">' + npList.map(function (item) { return buildKontakBox(icons[normalizeKontakKategori(item.Kategori)], item.Nama, item.Nomor); }).join('') + '</div>';
         } else {
@@ -3974,11 +3977,11 @@
       const rs = (ndList || []).filter(function (i) { return i.Kategori === 'Rumah Sakit'; });
       if (umum.length > 0) {
         html += '<div class="page-title" style="font-size:15px;">Umum</div>' +
-          '<div class="kontak-grid">' + umum.map(function (item) { return buildKontakBox('🚨', item.Nama, item.Nomor); }).join('') + '</div>';
+          '<div class="kontak-grid">' + umum.map(function (item) { return buildKontakBox(ic('siren'), item.Nama, item.Nomor); }).join('') + '</div>';
       }
       if (rs.length > 0) {
         html += '<div class="page-title" style="font-size:15px;margin-top:16px;">Rumah Sakit</div>' +
-          '<div class="kontak-grid">' + rs.map(function (item) { return buildKontakBox('🚨', item.Nama, item.Nomor); }).join('') + '</div>';
+          '<div class="kontak-grid">' + rs.map(function (item) { return buildKontakBox(ic('siren'), item.Nama, item.Nomor); }).join('') + '</div>';
       }
       if (umum.length === 0 && rs.length === 0) html += '<div class="empty-state">Belum ada nomor darurat.</div>';
     }
@@ -4007,8 +4010,8 @@
       return '<div class="kontak-modal-row">' +
         '<div class="kontak-modal-number">' + escapeHtml(n) + '</div>' +
         '<div class="kontak-modal-actions">' +
-          '<a href="tel:' + escapeAttr(bersih) + '" class="kontak-modal-btn kontak-modal-call">📞 Telepon</a>' +
-          '<a href="https://wa.me/' + escapeAttr(bersih) + '" target="_blank" rel="noopener noreferrer" class="kontak-modal-btn kontak-modal-wa">💬 WhatsApp</a>' +
+          '<a href="tel:' + escapeAttr(bersih) + '" class="kontak-modal-btn kontak-modal-call">' + ic('phone') + ' Telepon</a>' +
+          '<a href="https://wa.me/' + escapeAttr(bersih) + '" target="_blank" rel="noopener noreferrer" class="kontak-modal-btn kontak-modal-wa">' + ic('message-circle') + ' WhatsApp</a>' +
         '</div>' +
       '</div>';
     }).join('');
@@ -4122,22 +4125,22 @@
           (item.prioritas === 'Tinggi' ? '<div class="badge badge-belum" style="margin-bottom:6px;">Prioritas Tinggi</div>' : '') +
           '<div class="card-date"><strong>#' + escapeHtml(item.id) + '</strong> · ' + escapeHtml(item.timestamp) + ' · ' + escapeHtml(item.jenisAspirasi) + ' — ' + escapeHtml(item.kategori) + '</div>' +
           '<div class="card-detail">' + escapeHtml(item.detailAspirasi) + '</div>';
-        if (lokasiMasalahLabel) html += '<div class="card-detail issue-location-summary"><strong>📍 Lokasi masalah:</strong> ' + escapeHtml(lokasiMasalahLabel) + '</div>';
-        if (item.kesediaanSwadaya) html += '<div class="card-detail" style="margin-top:4px;"><span style="font-size:11px;color:var(--color-text-muted);">🤝 Swadaya: ' + escapeHtml(item.kesediaanSwadaya) + '</span></div>';
+        if (lokasiMasalahLabel) html += '<div class="card-detail issue-location-summary"><strong>' + ic('map-pin') + ' Lokasi masalah:</strong> ' + escapeHtml(lokasiMasalahLabel) + '</div>';
+        if (item.kesediaanSwadaya) html += '<div class="card-detail" style="margin-top:4px;"><span style="font-size:11px;color:var(--color-text-muted);">' + ic('handshake') + ' Swadaya: ' + escapeHtml(item.kesediaanSwadaya) + '</span></div>';
         if (item.buktiPengaduan) {
           const buktiUrl = safeHttpUrl(item.buktiPengaduan);
           html += buktiUrl
-            ? '<div class="card-detail"><a href="' + escapeAttr(buktiUrl) + '" target="_blank" rel="noopener noreferrer">📷 Lihat Bukti Foto</a></div>'
-            : '<div class="card-detail">📷 Foto tersedia (link tidak valid)</div>';
+            ? '<div class="card-detail"><a href="' + escapeAttr(buktiUrl) + '" target="_blank" rel="noopener noreferrer">' + ic('camera') + ' Lihat Bukti Foto</a></div>'
+            : '<div class="card-detail">' + ic('camera') + ' Foto tersedia (link tidak valid)</div>';
         }
         html += '<div class="card-detail" style="margin-top:8px;">' +
-          '<a href="' + escapeAttr(buildWaLink(item.nomorWhatsApp)) + '" target="_blank" rel="noopener noreferrer" class="wa-icon-link" title="Chat WhatsApp">💬</a>' +
+          '<a href="' + escapeAttr(buildWaLink(item.nomorWhatsApp)) + '" target="_blank" rel="noopener noreferrer" class="wa-icon-link" title="Chat WhatsApp">' + ic('message-circle') + '</a>' +
         '</div>';
         html += '<div class="field" style="margin-top:10px;"><label>Status Tindak Lanjut</label>' +
           '<select id="status_' + escapeAttr(item.id) + '"><option value="Dibaca"' + (item.statusAspirasi === 'Dibaca' ? ' selected' : '') + '>Dibaca</option><option value="Diselesaikan"' + (item.statusAspirasi === 'Diselesaikan' ? ' selected' : '') + '>Diselesaikan</option><option value="Ditolak"' + (item.statusAspirasi === 'Ditolak' ? ' selected' : '') + '>Ditolak</option></select></div>';
         html += '<div class="field"><label>Catatan Tindak Lanjut</label><textarea id="catatan_' + escapeAttr(item.id) + '">' + escapeHtml(item.catatanTindakLanjut || '') + '</textarea></div>';
         const idArg = escapeAttr(JSON.stringify(String(item.id)));
-        html += '<div class="field"><label>Foto Tindak Lanjut (opsional)</label>' + (item.fotoTindakLanjut ? '<div class="card-detail"><button type="button" class="btn-small btn-notification" onclick="loadFollowupPhoto(' + idArg + ')">📷 Lihat foto sebelumnya</button></div>' : '') + '<input type="file" accept="image/*" onchange="onFotoTLSelected(event, ' + idArg + ')"></div>';
+        html += '<div class="field"><label>Foto Tindak Lanjut (opsional)</label>' + (item.fotoTindakLanjut ? '<div class="card-detail"><button type="button" class="btn-small btn-notification" onclick="loadFollowupPhoto(' + idArg + ')">' + ic('camera') + ' Lihat foto sebelumnya</button></div>' : '') + '<input type="file" accept="image/*" onchange="onFotoTLSelected(event, ' + idArg + ')"></div>';
         html += '<button class="btn-primary" onclick="saveTindakLanjut(' + idArg + ')">Simpan Update</button>';
         html += papanAdminSectionHTML(item, idArg);
         html += '</div>';
@@ -4338,7 +4341,7 @@
     }).join('');
     return '<div class="warga-page-heading"><div class="page-title">Kelola Warga</div>' +
       '<div class="warga-search-control"><input id="wargaSearchInput" type="search" placeholder="Cari warga…" value="' + escapeAttr(wargaSearchQuery) + '" oninput="onWargaSearchInput(this.value)" aria-label="Cari warga">' +
-      '<button type="button" class="warga-filter-toggle" onclick="toggleWargaFilterMenu()" aria-label="Pilih kolom pencarian" aria-expanded="' + (wargaFilterOpen ? 'true' : 'false') + '" title="Filter pencarian">☰</button>' +
+      '<button type="button" class="warga-filter-toggle" onclick="toggleWargaFilterMenu()" aria-label="Pilih kolom pencarian" aria-expanded="' + (wargaFilterOpen ? 'true' : 'false') + '" title="Filter pencarian">' + ic('menu') + '</button>' +
       '<div class="warga-filter-menu' + (wargaFilterOpen ? ' is-open' : '') + '" id="wargaFilterMenu"><label for="wargaSearchField">Cari berdasarkan</label><select id="wargaSearchField" onchange="setWargaSearchField(this.value)">' + options + '</select></div></div></div>' +
       '<div class="warga-tabs" role="group" aria-label="Filter daftar warga">' +
       '<button type="button" class="warga-tab' + (wargaAdminTab === 'all' ? ' active' : '') + '" aria-pressed="' + (wargaAdminTab === 'all' ? 'true' : 'false') + '" onclick="setWargaAdminTab(\'all\')">Semua Warga <span class="warga-tab-count">' + wargaAdminCache.length + '</span></button>' +
@@ -4441,7 +4444,7 @@
     return s.substring(0, 3) + '••••' + s.substring(s.length - 3);
   }
   function buildCrownIcon(active) {
-    return '<span class="crown-icon ' + (active ? 'crown-active' : 'crown-inactive') + '" aria-label="' + (active ? 'Admin aktif' : 'Aktifkan Admin') + '" title="' + (active ? 'Nonaktifkan Admin' : 'Aktifkan Admin') + '"><span>👑</span><i></i></span>';
+    return '<span class="crown-icon ' + (active ? 'crown-active' : 'crown-inactive') + '" aria-label="' + (active ? 'Admin aktif' : 'Aktifkan Admin') + '" title="' + (active ? 'Nonaktifkan Admin' : 'Aktifkan Admin') + '"><span>' + ic('crown') + '</span><i></i></span>';
   }
   function renderWargaTablePage() {
     const area = document.getElementById('wargaTableArea'); if (!area) return;
@@ -4471,23 +4474,23 @@
         return reason !== 'Permintaan reset PIN menunggu' && String(reason).indexOf('Data hunian:') !== 0;
       });
       const attentionReasonHtml = extraAttentionReasons.map(function (reason) {
-        return '<span class="warga-attention-detail" title="' + escapeAttr(reason) + '">⚠️ ' + escapeHtml(reason) + '</span>';
+        return '<span class="warga-attention-detail" title="' + escapeAttr(reason) + '">' + ic('triangle-alert') + ' ' + escapeHtml(reason) + '</span>';
       }).join('');
       let actions = '';
       if (resident) {
-        actions += '<button class="btn-small btn-edit" title="Verifikasi data warga" onclick="editWargaForm(' + usernameArg + ')">✏️</button>';
+        actions += '<button class="btn-small btn-edit" title="Verifikasi data warga" onclick="editWargaForm(' + usernameArg + ')">' + ic('pencil') + '</button>';
         // v24: PIN akun Admin hanya bisa direset Super Admin.
         if (currentUser.isSuperAdmin || !w.IsAdmin) {
-          actions += '<button class="btn-small btn-reset' + (w.PendingPinReset ? ' btn-reset-pending' : '') + '" title="' + (w.PendingPinReset ? 'Reset PIN — diminta warga' : 'Reset PIN') + '" aria-label="' + (w.PendingPinReset ? 'Reset PIN, permintaan warga menunggu' : 'Reset PIN') + '" onclick="resetPinWarga(' + usernameArg + ')">🔁' + (w.PendingPinReset ? '<span class="reset-request-action-badge">!</span>' : '') + '</button>';
-          actions += '<button class="btn-small btn-reset-whatsapp" title="Reset PIN baru dan siapkan pesan WhatsApp" aria-label="Reset PIN dan siapkan WhatsApp untuk ' + escapeAttr(username) + '" onclick="resetPinAndWhatsApp(' + usernameArg + ')">📨</button>';
+          actions += '<button class="btn-small btn-reset' + (w.PendingPinReset ? ' btn-reset-pending' : '') + '" title="' + (w.PendingPinReset ? 'Reset PIN — diminta warga' : 'Reset PIN') + '" aria-label="' + (w.PendingPinReset ? 'Reset PIN, permintaan warga menunggu' : 'Reset PIN') + '" onclick="resetPinWarga(' + usernameArg + ')">' + ic('rotate-ccw') + '' + (w.PendingPinReset ? '<span class="reset-request-action-badge">!</span>' : '') + '</button>';
+          actions += '<button class="btn-small btn-reset-whatsapp" title="Reset PIN baru dan siapkan pesan WhatsApp" aria-label="Reset PIN dan siapkan WhatsApp untuk ' + escapeAttr(username) + '" onclick="resetPinAndWhatsApp(' + usernameArg + ')">' + ic('send') + '</button>';
         }
-        actions += '<button class="btn-small btn-verify-account" title="Kirim WhatsApp verifikasi akun" onclick="verifyResidentAccount(' + usernameArg + ')">📱</button>';
-        if (currentUser.isSuperAdmin || !w.IsAdmin) actions += '<button class="btn-small btn-danger" title="Hapus warga" onclick="hapusWarga(' + usernameArg + ')">🗑️</button>';
+        actions += '<button class="btn-small btn-verify-account" title="Kirim WhatsApp verifikasi akun" onclick="verifyResidentAccount(' + usernameArg + ')">' + ic('smartphone') + '</button>';
+        if (currentUser.isSuperAdmin || !w.IsAdmin) actions += '<button class="btn-small btn-danger" title="Hapus warga" onclick="hapusWarga(' + usernameArg + ')">' + ic('trash-2') + '</button>';
         if (currentUser.isSuperAdmin) actions += '<button class="btn-small btn-admin-toggle" title="' + (w.IsAdmin ? 'Nonaktifkan Admin' : 'Aktifkan Admin') + '" onclick="toggleAdminStatus(' + usernameArg + ')">' + buildCrownIcon(!!w.IsAdmin) + '</button>';
       } else {
         actions = '<span class="account-only-note" title="Akun ini dikelola melalui Kelola Admin">Kelola Admin</span>';
       }
-      html += '<tr data-username="' + escapeAttr(username) + '"' + (w.PendingPinReset ? ' class="warga-row-pending"' : '') + '><td>' + escapeHtml(username) + '</td><td>' + escapeHtml(w.Nama || '-') + '</td><td>' + escapeHtml(w.Status_Wisma || '-') + '</td><td>' + escapeHtml(w.Tower || '-') + '</td><td>' + escapeHtml(w.Lantai || '-') + '</td><td>' + escapeHtml(w.Unit || '-') + '</td><td>' + escapeHtml(maskWhatsApp(w.Nomor_WhatsApp)) + '</td><td><span class="role-chip ' + (w.IsAdmin ? 'role-chip-admin' : '') + '">' + (w.IsAdmin ? 'Admin' : 'Warga') + '</span>' + (w.PendingPinReset ? '<span class="pending-reset-label">Reset diminta</span>' : '') + (w.DataAnomaly ? '<span class="data-anomaly-label" title="' + escapeAttr(w.DataAnomalyReason || 'Perlu verifikasi') + '">⚠️ Verifikasi</span>' : '') + attentionReasonHtml + '</td><td><div class="warga-actions">' + actions + '</div></td></tr>';
+      html += '<tr data-username="' + escapeAttr(username) + '"' + (w.PendingPinReset ? ' class="warga-row-pending"' : '') + '><td>' + escapeHtml(username) + '</td><td>' + escapeHtml(w.Nama || '-') + '</td><td>' + escapeHtml(w.Status_Wisma || '-') + '</td><td>' + escapeHtml(w.Tower || '-') + '</td><td>' + escapeHtml(w.Lantai || '-') + '</td><td>' + escapeHtml(w.Unit || '-') + '</td><td>' + escapeHtml(maskWhatsApp(w.Nomor_WhatsApp)) + '</td><td><span class="role-chip ' + (w.IsAdmin ? 'role-chip-admin' : '') + '">' + (w.IsAdmin ? 'Admin' : 'Warga') + '</span>' + (w.PendingPinReset ? '<span class="pending-reset-label">Reset diminta</span>' : '') + (w.DataAnomaly ? '<span class="data-anomaly-label" title="' + escapeAttr(w.DataAnomalyReason || 'Perlu verifikasi') + '">' + ic('triangle-alert') + ' Verifikasi</span>' : '') + attentionReasonHtml + '</td><td><div class="warga-actions">' + actions + '</div></td></tr>';
     });
     html += '</tbody></table></div><div class="pagination-controls"><button class="btn-small pagination-edge" onclick="setWargaAdminPage(1)"' + (wargaAdminPage <= 1 ? ' disabled' : '') + ' aria-label="Halaman awal">« Awal</button><button class="btn-small" onclick="setWargaAdminPage(' + (wargaAdminPage - 1) + ')"' + (wargaAdminPage <= 1 ? ' disabled' : '') + '>← Sebelumnya</button><span>Halaman ' + wargaAdminPage + ' / ' + totalPages + '</span><button class="btn-small" onclick="setWargaAdminPage(' + (wargaAdminPage + 1) + ')"' + (wargaAdminPage >= totalPages ? ' disabled' : '') + '>Berikutnya →</button><button class="btn-small pagination-edge" onclick="setWargaAdminPage(' + totalPages + ')"' + (wargaAdminPage >= totalPages ? ' disabled' : '') + ' aria-label="Halaman akhir">Akhir »</button></div>';
     area.innerHTML = html;
@@ -4581,7 +4584,7 @@
               '<div class="floor-unit-row" id="wrapEditWFloorUnit" style="display:none;"><div class="field" id="wrapEditWLantai"><label>Lantai</label><select id="editWLantai" onchange="syncFloorUnit8O(&quot;editW&quot;, &quot;editWLantai&quot;, &quot;editWUnitSuffix&quot;, &quot;editWUnitPrefix&quot;)"></select></div><div class="field" id="wrapEditWUnit"><label>Unit</label><div class="unit-composite"><span class="unit-prefix" id="editWUnitPrefix">' + escapeHtml(floorUnit.floor || '--') + '</span><select id="editWUnitSuffix" disabled></select></div></div></div>' +
               '<div class="field field-readonly"><label>Nomor WhatsApp</label><input type="text" value="' + escapeAttr(maskWhatsApp(p.nomorWhatsApp)) + '" disabled><small class="input-hint">Nomor hanya dapat diperbarui oleh warga melalui Profil Saya.</small></div>' +
               '<button class="btn-primary" onclick="simpanEditWarga()">Simpan Hasil Verifikasi</button>' +
-              '<button class="btn-secondary" onclick="verifyResidentAccount(' + escapeAttr(JSON.stringify(String(p.username || ''))) + ', ' + escapeAttr(JSON.stringify(String(p.name || ''))) + ', ' + escapeAttr(JSON.stringify(String(p.nomorWhatsApp || ''))) + ', ' + escapeAttr(JSON.stringify(String(p.statusWisma || ''))) + ', ' + escapeAttr(JSON.stringify(String(p.lantai || ''))) + ', ' + escapeAttr(JSON.stringify(String(p.unit || ''))) + ')">📱 Verifikasi Akun via WhatsApp</button>' +
+              '<button class="btn-secondary" onclick="verifyResidentAccount(' + escapeAttr(JSON.stringify(String(p.username || ''))) + ', ' + escapeAttr(JSON.stringify(String(p.name || ''))) + ', ' + escapeAttr(JSON.stringify(String(p.nomorWhatsApp || ''))) + ', ' + escapeAttr(JSON.stringify(String(p.statusWisma || ''))) + ', ' + escapeAttr(JSON.stringify(String(p.lantai || ''))) + ', ' + escapeAttr(JSON.stringify(String(p.unit || ''))) + ')">' + ic('smartphone') + ' Verifikasi Akun via WhatsApp</button>' +
               '<button class="btn-secondary" onclick="renderKelolaWarga()">Batal</button>' +
             '</div>' + getCopyrightFooter();
           content.innerHTML = html;
@@ -4821,7 +4824,7 @@
       '<div class="field" style="flex:1 1 100%;margin-bottom:0;"><label>Kategori</label><select id="npKategori' + i + '">' + KONTAK_PENTING_KATEGORI.map(function (name) { return '<option value="' + name + '"' + (name === selected ? ' selected' : '') + '>' + name + '</option>'; }).join('') + '</select></div>' +
       '<div class="field" style="flex:1;margin-bottom:0;"><label>Nama</label><input type="text" id="npNama' + i + '" value="' + escapeAttr(nama || '') + '"></div>' +
       '<div class="field" style="flex:1;margin-bottom:0;"><label>Nomor</label><input type="text" id="npNomor' + i + '" value="' + escapeAttr(nomor || '') + '"></div>' +
-      '<button class="btn-danger" onclick="document.getElementById(\'npRow' + i + '\').remove()">🗑️</button>' +
+      '<button class="btn-danger" onclick="document.getElementById(\'npRow' + i + '\').remove()">' + ic('trash-2') + '</button>' +
     '</div>';
   }
   function tambahBarisNP() { document.getElementById('npRows').insertAdjacentHTML('beforeend', npRowHTML(npCounter, '', '')); }
@@ -4869,7 +4872,7 @@
       '<div class="field"><label>Kategori</label><select id="ndKategori' + i + '"><option value="Umum"' + (kategori === 'Umum' ? ' selected' : '') + '>Umum</option><option value="Rumah Sakit"' + (kategori === 'Rumah Sakit' ? ' selected' : '') + '>Rumah Sakit</option></select></div>' +
       '<div class="field"><label>Nama</label><input type="text" id="ndNama' + i + '" value="' + escapeAttr(nama || '') + '"></div>' +
       '<div class="field"><label>Nomor (pisah koma jika lebih dari 1)</label><input type="text" id="ndNomor' + i + '" value="' + escapeAttr(nomor || '') + '"></div>' +
-      '<button class="btn-danger" onclick="document.getElementById(\'ndRow' + i + '\').remove()">🗑️ Hapus Baris</button>' +
+      '<button class="btn-danger" onclick="document.getElementById(\'ndRow' + i + '\').remove()">' + ic('trash-2') + ' Hapus Baris</button>' +
     '</div>';
   }
   function tambahBarisND() { document.getElementById('ndRows').insertAdjacentHTML('beforeend', ndRowHTML(ndCounter, 'Umum', '', '')); }
@@ -5313,7 +5316,7 @@
         '<div class="banner-admin-actions">' +
           '<button type="button" onclick="moveBanner(' + i + ',-1)"' + (i === 0 ? ' disabled' : '') + ' aria-label="Naikkan">▲</button>' +
           '<button type="button" onclick="moveBanner(' + i + ',1)"' + (i === bannerDraft.length - 1 ? ' disabled' : '') + ' aria-label="Turunkan">▼</button>' +
-          '<button type="button" onclick="removeBanner(' + i + ')" aria-label="Hapus">🗑️</button>' +
+          '<button type="button" onclick="removeBanner(' + i + ')" aria-label="Hapus">' + ic('trash-2') + '</button>' +
         '</div>' +
       '</div>';
     }).join('');
@@ -5424,7 +5427,7 @@
     const floorUnit = splitFloorUnit8O(currentUser.lantai, currentUser.unit);
     const wismaHtml = isResident ?
       '<div class="card" style="margin-top:12px;">' +
-        '<div class="card-title" style="font-size:16px;margin-bottom:12px;">🏠 Informasi Wisma</div>' +
+        '<div class="card-title" style="font-size:16px;margin-bottom:12px;">' + ic('house') + ' Informasi Wisma</div>' +
         '<div class="field"><label>Status di Wisma <span style="font-weight:normal;color:var(--color-text-muted);">(tidak bisa diubah)</span></label><input type="text" value="' + escapeAttr(currentUser.statusWisma || '') + '" disabled style="background:#f0f0f0;"></div>' +
         '<div class="field"><label for="editTower">Tower</label><select id="editTower" onchange="onTowerChange(&quot;edit&quot;)">' + towerOptions(currentUser.tower || '2') + '</select></div>' +
         '<div class="floor-unit-row" id="wrapEditFloorUnit" style="display:' + (isBAST ? 'grid' : 'none') + ';"><div class="field" id="wrapEditLantai"><label>Lantai</label><select id="editLantai" onchange="syncFloorUnit8O(&quot;edit&quot;, &quot;editLantai&quot;, &quot;editUnitSuffix&quot;, &quot;editUnitPrefix&quot;)"></select></div><div class="field" id="wrapEditUnit"><label>Unit</label><div class="unit-composite"><span class="unit-prefix" id="editUnitPrefix">' + escapeHtml(floorUnit.floor || '--') + '</span><select id="editUnitSuffix" disabled></select></div></div></div>' +
@@ -5432,7 +5435,7 @@
 
     const html = getTopBar('Profil') + '<div class="page-title">Profil Saya</div>' +
       '<div class="card">' +
-        '<div class="card-title" style="font-size:16px;margin-bottom:12px;">👤 Informasi Akun</div>' +
+        '<div class="card-title" style="font-size:16px;margin-bottom:12px;">' + ic('user') + ' Informasi Akun</div>' +
         '<div class="field"><label>Username</label><input type="text" value="' + escapeAttr(currentUser.username) + '" disabled style="background:#f0f0f0;"></div>' +
         '<div class="field"><label>Nama Lengkap</label><input type="text" id="editNama" value="' + escapeAttr(currentUser.name || '') + '"></div>' +
         '<div class="field"><label>Nomor WhatsApp</label><input type="text" id="editWA" value="' + escapeAttr(currentUser.nomorWhatsApp || '') + '"></div>' +
@@ -5456,10 +5459,10 @@
     const field = function (id, label, autocomplete) {
       return '<div class="field"><label for="' + id + '">' + label + '</label><div class="pin-field">' +
         '<input type="text" class="pin-input" id="' + id + '" maxlength="6" inputmode="numeric" pattern="[0-9]*" autocomplete="' + autocomplete + '" oninput="onlyDigits(this)">' +
-        '<button type="button" class="pin-eye" onclick="togglePinVisibility(\'' + id + '\', this)" aria-label="Tampilkan PIN">👁️</button></div></div>';
+        '<button type="button" class="pin-eye" onclick="togglePinVisibility(\'' + id + '\', this)" aria-label="Tampilkan PIN">' + ic('eye') + '</button></div></div>';
     };
     return '<div class="card" id="changePinCard">' +
-      '<div class="card-title">🔑 PIN</div>' +
+      '<div class="card-title">' + ic('key-round') + ' PIN</div>' +
       '<div id="changePinForm" hidden>' +
         field('pinLama', 'PIN lama', 'current-password') +
         field('pinBaru', 'PIN baru (6 angka)', 'new-password') +
@@ -5501,7 +5504,7 @@
   // v21: pengaturan "buka langsung ke formulir aspirasi" (tersimpan di perangkat ini saja).
   function launchPrefCardHTML() {
     return '<div class="card" id="launchPrefCard">' +
-      '<div class="card-title" style="font-size:16px;margin-bottom:8px;">⚡ Saat aplikasi dibuka</div>' +
+      '<div class="card-title" style="font-size:16px;margin-bottom:8px;">' + ic('zap') + ' Saat aplikasi dibuka</div>' +
       '<label class="launch-pref-row" for="launchPrefToggle" style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;">' +
         '<input type="checkbox" id="launchPrefToggle" style="margin-top:4px;"' + (getLaunchPref() ? ' checked' : '') + ' onchange="setLaunchPref(this.checked)">' +
         '<span>Langsung buka formulir aspirasi<br><small style="color:var(--color-text-muted);">Berlaku di HP ini. Beranda tetap bisa dibuka lewat tombol Kembali.</small></span>' +

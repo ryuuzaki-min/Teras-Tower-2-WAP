@@ -39,3 +39,7 @@ npm run icons                              # ikon web & sumber Android dari reso
 ```
 
 Langkah lengkap: `docs/PANDUAN-PENERAPAN.md`.
+
+## Sumber pihak ketiga
+
+- Ikon antarmuka: [Lucide](https://lucide.dev) 1.98, lisensi ISC, © Lucide Icons and Contributors.

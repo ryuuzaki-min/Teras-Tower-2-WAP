@@ -156,7 +156,7 @@ with sync_playwright() as p:
     check('cara-pasang.html ada dan tidak menyisakan penanda', 'Tetap unduh' in cp and '__APK_SHA256__' not in cp and 'SHA-BEGIN' not in cp or ('SHA-BEGIN' not in cp))
     check('cara-pasang.html menautkan unduhan resmi (releases/latest)', 'releases/latest/download/TerasTower2.apk' in cp)
     page.goto(BASE + 'cara-pasang.html')
-    check('cara-pasang.html terbuka tanpa error', 'Cara Pasang Teras Tower 2' in page.inner_text('h1'))
+    check('cara-pasang.html terbuka tanpa error', 'Cara Pasang Teras WAP' in page.inner_text('h1'))
     page.screenshot(path=os.path.join(OUT, 'v21-04-cara-pasang.png'), full_page=True)
 
     expected = ('internetdisconnected', 'ERR_INTERNET_DISCONNECTED', 'Failed to load resource')

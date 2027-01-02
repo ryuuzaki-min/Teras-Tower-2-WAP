@@ -402,3 +402,30 @@ Jalankan `aktifkanOtomatisasiTT2` tidak perlu; FAQ baru masuk lewat pemicu haria
 - Kode dan CSS yang tidak terpakai dibuang (`tools/css-tokens*.py` juga dihapus dari repo).
 - Urutan rilis: (1) salin `Code.gs`, `JavaScript.html`, `Style.html` ke GAS lalu terbitkan versi baru; (2) GitHub; (3) rilis bertag `v1.9.2`.
 - Bila `RegistrasiDibuka` sempat diisi `false`, kosongkan lagi setelah versi baru GAS terbit.
+
+## 10l. Pembaruan v25 (versi 2.0.0) — Teras WAP: Tower 1–3, dua Super Admin, hak Admin
+
+Nama aplikasi menjadi **Teras WAP**. ID aplikasi (`id.terastower2.app`), nama berkas APK, repo, dan
+folder Drive sengaja tidak diganti agar pembaruan dan tautan lama tetap berfungsi.
+
+**Tower.** Tower 1 dan 3: lantai 03–16. Tower 2: lantai 03–24. Unit 01–45. Kolom `Tower` dibuat otomatis
+di `WargaBaru` dan `Data Aspirasi`, serta `Lokasi_Tower` di `Data Aspirasi`. Data lama dianggap Tower 2
+dan diisi oleh pemicu harian; tidak ada yang perlu mendaftar ulang. Batasnya ada di `TOWER_FLOORS`
+(Code.gs) dan `TOWER_TOP_FLOOR` (JavaScript.html). Keduanya harus sama.
+
+**Peran.** Kolom `Peran`, `Hak`, `AksesKategori`, `AksesTower` dibuat otomatis di sheet `Admins`.
+- Super Admin Pengurus: `Peran` = `Super Admin`. Boleh lebih dari satu; yang terakhir tidak bisa dicabut.
+- Super Admin Teknis: akun di Script Properties. Berhak penuh sampai Super Admin Pengurus pertama diangkat.
+- Admin: `Hak` berisi aspirasi, warga, informasi, kontak, konten, kepuasan. `Peran` dan `Hak` yang sama-sama
+  kosong berarti Admin lama yang belum diatur, dan haknya masih penuh.
+
+Ubah hak lewat aplikasi, bukan langsung di sheet. Perubahan langsung di sheet berlaku paling lambat 60 detik.
+
+**Urutan setelah deploy**
+1. Masuk dengan akun teknis, lalu buka Kelola Admin dan angkat Super Admin Pengurus. Sebaiknya dua orang.
+2. Pengurus masuk, mengganti PIN, lalu mengatur hak tiap Admin lama.
+
+**Fungsi server baru** yang dipanggil aplikasi wajib memakai `requireSession_(token, peran, bidang)`.
+Uji `node tools/test/akses.test.cjs` mencoba semua fungsi dengan akun yang tidak berhak.
+
+Ikon: [Lucide](https://lucide.dev), lisensi ISC.

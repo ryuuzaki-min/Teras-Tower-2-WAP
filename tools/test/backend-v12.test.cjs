@@ -248,7 +248,7 @@ test('pengumuman: hanya admin, tampil di Beranda 3 hari, batas 10/jam', function
   const r = e.ctx.sendPengumuman({ sessionToken: ta, judul: 'Lift B diperbaiki', isi: 'Lift B tidak beroperasi hari ini.' });
   assert.strictEqual(r.success, true); assert.strictEqual(r.perangkat, 1);
   const msg = JSON.parse(fcmSends(e)[0].params.payload).message;
-  assert.strictEqual(msg.notification.title, '📢 Lift B diperbaiki');
+  assert.strictEqual(msg.notification.title, 'Lift B diperbaiki');
   assert.strictEqual(e.ctx.getPengumumanTerbaru(tw).pengumuman.judul, 'Lift B diperbaiki');
   assert.strictEqual(e.ctx.getPengumumanAdmin(ta).daftar.length, 1);
   assert.throws(function () { e.ctx.getPengumumanAdmin(tw); }, /tidak memiliki akses/);

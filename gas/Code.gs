@@ -5036,7 +5036,7 @@ function sendPengumuman(payload) {
       getPengumumanSheet_().appendRow([id, new Date(), sheetText_(judul), sheetText_(isi), sheetText_(session.username), deviceCount]);
       countHourlyEvent_('pengumuman');
       writeAuditLog_('KIRIM_PENGUMUMAN', session.username, id, judul);
-      queuePush_({ all: true }, { title: '📢 ' + judul, body: isi, page: 'beranda' });
+      queuePush_({ all: true }, { title: judul, body: isi, page: 'beranda' });
       return { success: true, id: id, perangkat: deviceCount, pushAktif: !!getFcmConfig_() };
     });
   } catch (err) {
@@ -5132,7 +5132,7 @@ function reportApkRelease(payload) {
     upsertSystemConfigValue_('ApkTautanUnduh', APK_DOWNLOAD_URL);
     writeAuditLog_('RILIS_APK', 'github', version, APK_DOWNLOAD_URL);
     queuePush_({ all: true, platform: 'android' }, {
-      title: '⬆️ Versi baru Teras WAP',
+      title: 'Versi baru Teras WAP',
       body: 'Versi ' + version + ' sudah tersedia. Ketuk untuk mengunduh, lalu pasang di atas aplikasi lama.',
       page: 'beranda',
       url: APK_DOWNLOAD_URL
@@ -5188,7 +5188,7 @@ const FAQ_DEFAULTS = [
   ["Notifikasi & masukan aplikasi","warga","Apa beda Masukan Pengembangan dengan Aspirasi?","Masukan Pengembangan khusus untuk aplikasi ini, misalnya ide fitur, tampilan, atau kendala, dan dibaca Super Admin. Masalah di gedung atau layanan disampaikan lewat Aspirasi. Status masukan bisa dilihat di tab Riwayat Saya."],
   ["Untuk Admin","admin","Apa isi Kartu Pengelolaan?","Semua menu pengelolaan: warga, aspirasi, kepuasan, agenda, pengumuman, nomor penting dan darurat, Jelajah, FAQ, serta log. Tombol Layanan di menu bawah membuka layanan yang sama seperti yang dilihat warga, termasuk Profil dan halaman Bantuan & FAQ ini."],
   ["Untuk Admin","admin","Bagaimana menindaklanjuti aspirasi?","Buka Kelola Aspirasi, pilih aspirasi, ubah statusnya, lalu isi catatan tindak lanjut (dan foto bila ada). Pengirim otomatis mendapat notifikasi saat status berubah. Aspirasi prioritas tinggi atau yang lebih dari 7 hari belum selesai ikut disorot di Perlu Tindakan."],
-  ["Untuk Admin","admin","Bagaimana mereset PIN warga?","Buka Kelola Warga, lalu tekan tombol 📨 pada warga tersebut. Sistem membuat PIN acak baru dan membuka draf WhatsApp berisi PIN itu. Pesan tidak terkirim otomatis, periksa dulu lalu kirim."],
+  ["Untuk Admin","admin","Bagaimana mereset PIN warga?","Buka Kelola Warga, lalu tekan tombol kirim PIN (ikon pesawat kertas) pada warga tersebut. Sistem membuat PIN acak baru dan membuka draf WhatsApp berisi PIN itu. Pesan tidak terkirim otomatis, periksa dulu lalu kirim."],
   ["Untuk Admin","admin","Apa arti “Data warga perlu diverifikasi”?","Ada isian lantai/unit yang tidak wajar, misalnya nomor unit tidak sesuai lantainya. Periksa dan perbaiki di Kelola Warga."],
   ["Untuk Admin","admin","Bagaimana mengirim pengumuman?","Buka Kirim Pengumuman, isi judul dan isi. Pengumuman dikirim sebagai notifikasi ke semua HP Android dan tampil di Beranda selama 3 hari. Maksimal 10 pengumuman per jam."],
   ["Untuk Admin","admin","Bagaimana mengelola agenda dan usulan warga?","Di Kelola Agenda, tambahkan agenda atau periksa usulan warga lalu setujui atau tolak. Agenda yang tidak dipakai bisa diarsipkan tanpa menghapus riwayatnya."],

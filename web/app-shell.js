@@ -154,7 +154,7 @@
     var text = document.createElement('button');
     text.type = 'button';
     text.className = 'tt2-update-text';
-    text.textContent = '⬆️ Versi ' + latest + ' tersedia (Anda memakai ' + config.buildVersion + '). Ketuk untuk mengunduh.';
+    text.textContent = 'Versi ' + latest + ' tersedia (Anda memakai ' + config.buildVersion + '). Ketuk untuk mengunduh.';
     text.onclick = function () { openExternal(link); };
     var close = document.createElement('button');
     close.type = 'button';
@@ -180,7 +180,7 @@
     note.className = 'tt2-offline-note';
     note.setAttribute('role', 'status');
     var when = savedAt ? new Date(savedAt).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
-    note.textContent = '📴 Tidak ada koneksi. Menampilkan data tersimpan' + (when ? ' (' + when + ')' : '') + '.';
+    note.textContent = 'Tidak ada koneksi. Menampilkan data tersimpan' + (when ? ' (' + when + ')' : '') + '.';
     document.body.appendChild(note);
     setTimeout(function () { note.remove(); offlineNoticeShown = false; }, 6000);
   }
