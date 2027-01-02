@@ -894,6 +894,9 @@ function include(filename) {
 // Bila menambah fitur baru yang dipanggil klien, tambahkan namanya di sini.
 // ===================================================================
 const TT2_API_NAMES = [
+  // v2.1: verifikasi hunian dan berkas kegiatan
+  'getVerifikasiHunian', 'ajukanVerifikasi', 'putuskanBast', 'putuskanSerumah', 'setKetuaVerifikator',
+  'getKegiatanBerkas', 'buatKegiatanBerkas', 'tutupKegiatanBerkas', 'unggahBerkas', 'hapusBerkasSaya', 'getPesertaBerkas', 'lihatBerkas',
   'getApresiasi', 'submitApresiasi', 'deleteApresiasi', 'toggleApresiasiDukungan',
   'getPapanTindakLanjut', 'getPapanDetail', 'setAspirasiPublik', 'hideMyAspirasiFromPapan', 'toggleAspirasiDukungan',
   'getNotificationLog',
@@ -1271,6 +1274,7 @@ function updateProfileUnlocked_(payload) {
         const tower = normalizeTower_(towerInput) || normalizeTower_(values[i][towerCol - 1]) || TOWER_LEGACY;
         const normalizedFloorUnit = validateFloorUnit8O_(statusWisma, lantai, unit, tower);
         assertRowOwner_(sheet, i + 1, usernameCol, session.username);
+        if (hunianBerubah_(headers, values[i], nama, tower, normalizedFloorUnit)) gugurkanVerifikasi_(session.username, session.username);
         sheet.getRange(i + 1, towerCol).setValue('Tower ' + tower);
         sheet.getRange(i + 1, namaCol + 1).setValue(sheetText_(nama));
         sheet.getRange(i + 1, statusCol + 1).setValue(sheetText_(statusWisma));
@@ -2227,6 +2231,7 @@ function updateWargaByAdminUnlocked_(payload) {
     for (let i = 1; i < values.length; i++) {
       if (String(values[i][usernameCol]).toLowerCase() === targetUsername.toLowerCase()) {
         assertRowOwner_(sheet, i + 1, usernameCol, targetUsername);
+        if (hunianBerubah_(headers, values[i], nama, tower, normalizedFloorUnit)) gugurkanVerifikasi_(targetUsername, payload.adminUsername);
         sheet.getRange(i + 1, towerCol).setValue('Tower ' + tower);
         if (namaCol >= 0) sheet.getRange(i + 1, namaCol + 1).setValue(sheetText_(nama));
         if (statusCol >= 0) sheet.getRange(i + 1, statusCol + 1).setValue(sheetText_(statusWisma));
@@ -2273,6 +2278,7 @@ function deleteWargaUnlocked_(payload) {
       if (String(values[i][usernameCol]).toLowerCase() === payload.username.toLowerCase()) {
         assertRowOwner_(sheet, i + 1, usernameCol, payload.username);
         sheet.deleteRow(i + 1);
+        hapusBerkasPengguna_(payload.username);
         bumpSessionVersion_(payload.username);
         removePushTokensForUser_(payload.username);
         writeAuditLog_('DELETE_WARGA', payload.adminUsername, payload.username, '');
@@ -4522,6 +4528,7 @@ function deleteMyAccount(payload) {
       report.statusBaca = scrubUserRows_('NotificationState', 'Username', username, null);
       report.sesi = scrubUserRows_(SHEET_SESSIONS, 'Username', username, null);
       report.tokenNotifikasi = removePushTokensForUser_(username);
+      report.berkasKegiatan = hapusBerkasPengguna_(username);
 
       const archive = getAccountArchiveSheet_(values[0]);
       const archiveRow = new Array(headers.length + 2).fill('');
@@ -4633,6 +4640,7 @@ function jalankanPembersihanAkunHarian(e) {
     try { report.logNotifikasiDipangkas = withScriptLock_(pruneNotificationLog_); } catch (err) { writeApplicationError_('pruneNotificationLog_', err, 'sistem'); }
     try { report.idAspirasi = withScriptLock_(repairAspirasiIds_); } catch (err) { writeApplicationError_('repairAspirasiIds_', err, 'sistem'); }
     try { report.towerLama = withScriptLock_(fillLegacyTower_); } catch (err) { writeApplicationError_('fillLegacyTower_', err, 'sistem'); }
+    try { report.berkasKedaluwarsa = withScriptLock_(hapusBerkasKedaluwarsa_); } catch (err) { writeApplicationError_('hapusBerkasKedaluwarsa_', err, 'sistem'); }
     try { report.akunAdmin = checkAdminAccounts_(); } catch (err) { writeApplicationError_('checkAdminAccounts_', err, 'sistem'); }
     try { report.retensi = withScriptLock_(applyDataRetention_); } catch (err) { writeApplicationError_('applyDataRetention_', err, 'sistem'); }
     // v20: pasang pemicu pengingat agenda bila belum ada (tanpa perlu dijalankan dari editor).
@@ -6278,4 +6286,399 @@ function kirimPengingatAgendaHarian(e) {
     writeApplicationError_('kirimPengingatAgendaHarian', err, 'sistem');
     return { tanggal: tomorrowKey, status: 'gagal: ' + err.message };
   }
+}
+
+// ===================================================================
+// v2.1: VERIFIKASI HUNIAN
+// Daftar BAST tidak disimpan di aplikasi. Ketua mencocokkan sendiri dari daftar miliknya.
+// Hanya satu akun (kolom VerifikatorBAST di WargaBaru) yang boleh memverifikasi,
+// dan tiap pemegang BAST boleh menyetujui satu anggota serumah.
+// ===================================================================
+const KOLOM_HUNIAN = ['BAST_Status', 'BAST_Oleh', 'BAST_Tanggal', 'Serumah_Induk', 'VerifikatorBAST'];
+const BAST_DIAJUKAN = 'Diajukan', BAST_SAH = 'Terverifikasi', BAST_DITOLAK = 'Ditolak';
+const SERUMAH_DIAJUKAN = 'Serumah diajukan', SERUMAH_SAH = 'Serumah';
+const SERUMAH_MAKS = 1;
+
+function kecil_(value) { return String(value == null ? '' : value).trim().toLowerCase(); }
+function wargaRows_() {
+  const sheet = getSheet_(SHEET_WARGA);
+  KOLOM_HUNIAN.forEach(function (header) { ensureSheetColumn_(sheet, header); });
+  return getSheetData_(SHEET_WARGA);
+}
+function cariWarga_(rows, username) {
+  const name = kecil_(username);
+  return name ? rows.find(function (row) { return kecil_(row.Username) === name; }) || null : null;
+}
+function tulisWarga_(username, values) {
+  const sheet = getSheet_(SHEET_WARGA);
+  const rowNumber = findAdminRow_(sheet, username);
+  if (rowNumber < 0) return false;
+  Object.keys(values).forEach(function (header) {
+    sheet.getRange(rowNumber, ensureSheetColumn_(sheet, header)).setValue(values[header] instanceof Date ? values[header] : sheetText_(values[header]));
+  });
+  return true;
+}
+function unitKey_(row) {
+  return wargaTower_(row) + '|' + Number(row.Lantai) + '|' + String(row.Unit || '').replace(/\D/g, '').slice(-2);
+}
+function adalahKetua_(row) { return !!row && String(row.VerifikatorBAST || '') === 'Ya'; }
+// Serumah hanya berlaku selama induknya masih terverifikasi di unit yang sama.
+function statusHunian_(rows, row) {
+  const status = String(row.BAST_Status || '');
+  if (status !== SERUMAH_SAH && status !== SERUMAH_DIAJUKAN) return status;
+  const induk = cariWarga_(rows, row.Serumah_Induk);
+  return induk && induk.BAST_Status === BAST_SAH && unitKey_(induk) === unitKey_(row) ? status : '';
+}
+function anggotaSerumah_(rows, induk, status) {
+  return rows.filter(function (row) { return kecil_(row.Serumah_Induk) === kecil_(induk) && statusHunian_(rows, row) === status; });
+}
+function ringkasHunian_(row) {
+  return { username: String(row.Username), nama: String(row.Nama || ''), tower: wargaTower_(row), lantai: String(row.Lantai || ''), unit: String(row.Unit || '') };
+}
+function hunianBerubah_(headers, values, nama, tower, floorUnit) {
+  const row = {};
+  headers.forEach(function (header, i) { row[header] = values[i]; });
+  if (!row.BAST_Status) return false;
+  return kecil_(row.Nama) !== kecil_(sheetText_(nama)) || unitKey_(row) !== unitKey_({ Tower: 'Tower ' + tower, Lantai: floorUnit.floor, Unit: floorUnit.unit });
+}
+function gugurkanVerifikasi_(username, actor) {
+  tulisWarga_(username, { BAST_Status: '', BAST_Oleh: '', BAST_Tanggal: '', Serumah_Induk: '' });
+  wargaRows_().forEach(function (row) {
+    if (kecil_(row.Serumah_Induk) === kecil_(username)) tulisWarga_(row.Username, { BAST_Status: '', Serumah_Induk: '' });
+  });
+  writeAuditLog_('VERIFIKASI_GUGUR', actor, username, 'Data hunian berubah');
+}
+
+function getVerifikasiHunian(sessionToken) {
+  const session = requireSession_(sessionToken, SEMUA_PERAN);
+  const rows = wargaRows_();
+  const me = cariWarga_(rows, session.username);
+  const ketua = rows.find(adalahKetua_) || null;
+  const result = {
+    success: true, saya: null, permintaanSerumah: [], anggota: [], antrean: null, sah: null,
+    ketua: ketua ? String(ketua.Nama || ketua.Username) : '',
+    bolehAturKetua: session.role === 'super_admin'
+  };
+  if (me) {
+    const status = statusHunian_(rows, me);
+    const induk = cariWarga_(rows, me.Serumah_Induk);
+    result.saya = Object.assign(ringkasHunian_(me), {
+      status: status, induk: induk && (status === SERUMAH_SAH || status === SERUMAH_DIAJUKAN) ? String(induk.Nama || induk.Username) : '',
+      profilLengkap: isProfileCompleteValue_(me.ProfileComplete)
+    });
+    if (status === BAST_SAH) {
+      result.permintaanSerumah = anggotaSerumah_(rows, me.Username, SERUMAH_DIAJUKAN).map(ringkasHunian_);
+      result.anggota = anggotaSerumah_(rows, me.Username, SERUMAH_SAH).map(ringkasHunian_);
+    }
+    if (adalahKetua_(me)) {
+      result.antrean = rows.filter(function (row) { return row.BAST_Status === BAST_DIAJUKAN; }).map(ringkasHunian_);
+      result.sah = rows.filter(function (row) { return row.BAST_Status === BAST_SAH; }).map(ringkasHunian_);
+    }
+  }
+  return result;
+}
+
+function ajukanVerifikasi(payload) {
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
+  const jenis = String(payload.jenis || '');
+  return withScriptLock_(function () {
+    const rows = wargaRows_();
+    const me = cariWarga_(rows, session.username);
+    if (!me || !isProfileCompleteValue_(me.ProfileComplete) || !me.Lantai || !me.Unit) return { success: false, message: 'Lengkapi dulu nama, tower, lantai, dan unit di Profil.' };
+    const status = statusHunian_(rows, me);
+    if (status === BAST_SAH || status === SERUMAH_SAH) return { success: false, message: 'Akun Anda sudah terverifikasi.' };
+    if (jenis === 'bast') {
+      tulisWarga_(me.Username, { BAST_Status: BAST_DIAJUKAN, Serumah_Induk: '', BAST_Oleh: '', BAST_Tanggal: '' });
+      const ketua = rows.find(adalahKetua_);
+      if (status !== BAST_DIAJUKAN && ketua) queuePush_({ usernames: [String(ketua.Username)] }, { title: 'Permintaan verifikasi hunian', body: 'Ada warga menunggu dicocokkan dengan daftar BAST.', page: 'verifikasi' });
+      return { success: true, message: 'Terkirim. Menunggu dicocokkan Ketua Paguyuban.' };
+    }
+    if (jenis !== 'serumah') return { success: false, message: 'Pilihan tidak dikenal.' };
+    const induk = rows.find(function (row) { return row.BAST_Status === BAST_SAH && unitKey_(row) === unitKey_(me) && kecil_(row.Username) !== kecil_(me.Username); });
+    if (!induk) return { success: false, message: 'Pemegang BAST di unit ini belum terverifikasi. Minta beliau mengajukan verifikasi dulu.' };
+    if (anggotaSerumah_(rows, induk.Username, SERUMAH_SAH).length >= SERUMAH_MAKS) return { success: false, message: 'Unit ini sudah punya anggota serumah.' };
+    tulisWarga_(me.Username, { BAST_Status: SERUMAH_DIAJUKAN, Serumah_Induk: induk.Username });
+    queuePush_({ usernames: [String(induk.Username)] }, { title: 'Permintaan anggota serumah', body: String(me.Nama || me.Username) + ' mengaku serumah dengan Anda.', page: 'verifikasi' });
+    return { success: true, message: 'Terkirim. Menunggu persetujuan pemegang BAST unit Anda.' };
+  });
+}
+
+function putuskanBast(payload) {
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
+  const keputusan = String(payload.keputusan || '');
+  return withScriptLock_(function () {
+    const rows = wargaRows_();
+    if (!adalahKetua_(cariWarga_(rows, session.username))) return { success: false, message: 'Hanya Ketua Paguyuban yang bisa memverifikasi.' };
+    const target = cariWarga_(rows, payload.username);
+    if (!target) return { success: false, message: 'Warga tidak ditemukan. Muat ulang halaman.' };
+    if (keputusan === 'cabut') {
+      if (target.BAST_Status !== BAST_SAH) return { success: false, message: 'Warga ini belum terverifikasi.' };
+      gugurkanVerifikasi_(target.Username, session.username);
+      return { success: true, message: 'Verifikasi dicabut.' };
+    }
+    if (keputusan !== 'sesuai' && keputusan !== 'tidak') return { success: false, message: 'Keputusan tidak dikenal.' };
+    if (target.BAST_Status !== BAST_DIAJUKAN) return { success: false, message: 'Permintaan ini sudah diproses. Muat ulang halaman.' };
+    if (keputusan === 'sesuai' && rows.some(function (row) { return row.BAST_Status === BAST_SAH && unitKey_(row) === unitKey_(target); })) {
+      return { success: false, message: 'Unit ini sudah punya pemegang BAST terverifikasi. Cabut dulu yang lama.' };
+    }
+    tulisWarga_(target.Username, { BAST_Status: keputusan === 'sesuai' ? BAST_SAH : BAST_DITOLAK, BAST_Oleh: session.username, BAST_Tanggal: new Date() });
+    writeAuditLog_('VERIFIKASI_BAST', session.username, target.Username, keputusan);
+    queuePush_({ usernames: [String(target.Username)] }, { title: 'Verifikasi hunian', body: keputusan === 'sesuai' ? 'Data hunian Anda sudah terverifikasi.' : 'Data Anda belum cocok dengan daftar BAST. Periksa Profil lalu ajukan lagi.', page: 'verifikasi' });
+    return { success: true, message: keputusan === 'sesuai' ? 'Ditandai sesuai.' : 'Ditandai tidak sesuai.' };
+  });
+}
+
+// Pemegang BAST menyetujui, menolak, atau mencabut anggota serumahnya. Ketua juga boleh mencabut.
+function putuskanSerumah(payload) {
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
+  const keputusan = String(payload.keputusan || '');
+  return withScriptLock_(function () {
+    const rows = wargaRows_();
+    const me = cariWarga_(rows, session.username);
+    const target = cariWarga_(rows, payload.username);
+    if (!me || !target) return { success: false, message: 'Data tidak ditemukan. Muat ulang halaman.' };
+    const milikSaya = kecil_(target.Serumah_Induk) === kecil_(me.Username) && me.BAST_Status === BAST_SAH;
+    if (!milikSaya && !(keputusan === 'cabut' && adalahKetua_(me))) return { success: false, message: 'Permintaan ini bukan untuk Anda.' };
+    const status = statusHunian_(rows, target);
+    if (keputusan === 'setuju') {
+      if (status !== SERUMAH_DIAJUKAN) return { success: false, message: 'Permintaan ini sudah diproses. Muat ulang halaman.' };
+      if (anggotaSerumah_(rows, me.Username, SERUMAH_SAH).length >= SERUMAH_MAKS) return { success: false, message: 'Anda sudah punya satu anggota serumah. Cabut dulu yang lama.' };
+      tulisWarga_(target.Username, { BAST_Status: SERUMAH_SAH, BAST_Oleh: session.username, BAST_Tanggal: new Date() });
+    } else if ((keputusan === 'tolak' && status === SERUMAH_DIAJUKAN) || (keputusan === 'cabut' && status === SERUMAH_SAH)) {
+      tulisWarga_(target.Username, { BAST_Status: '', Serumah_Induk: '', BAST_Oleh: '', BAST_Tanggal: '' });
+    } else return { success: false, message: 'Permintaan ini sudah diproses. Muat ulang halaman.' };
+    writeAuditLog_('VERIFIKASI_SERUMAH', session.username, target.Username, keputusan);
+    queuePush_({ usernames: [String(target.Username)] }, { title: 'Anggota serumah', body: keputusan === 'setuju' ? 'Anda disetujui sebagai anggota serumah.' : 'Status serumah Anda tidak disetujui atau dicabut.', page: 'verifikasi' });
+    return { success: true, message: 'Tersimpan.' };
+  });
+}
+
+function setKetuaVerifikator(payload) {
+  const session = requireSession_(payload && payload.sessionToken, ['super_admin']);
+  const username = String(payload.username || '').trim();
+  return withScriptLock_(function () {
+    const rows = wargaRows_();
+    const target = cariWarga_(rows, username);
+    if (!target) return { success: false, message: 'Username tidak ditemukan. Ketua harus punya akun warga dulu.' };
+    if (isSuperAdmin_(String(target.Username))) return { success: false, message: 'Akun teknis tidak bisa dijadikan Ketua.' };
+    rows.filter(adalahKetua_).forEach(function (row) { tulisWarga_(row.Username, { VerifikatorBAST: '' }); });
+    tulisWarga_(target.Username, { VerifikatorBAST: 'Ya' });
+    writeAuditLog_('SET_KETUA_VERIFIKATOR', session.username, target.Username, '');
+    notifySuperChange_(session.username, 'Verifikator BAST diganti', target.Username + ' ditunjuk oleh ' + session.username + '.');
+    return { success: true, message: String(target.Nama || target.Username) + ' sekarang memegang verifikasi BAST.' };
+  });
+}
+
+// ===================================================================
+// v2.1: BERKAS KEGIATAN (KTP/KK)
+// Berkas hanya diminta per kegiatan, hanya bisa dibuka pemilik dan satu petugas,
+// tiap pembukaan oleh petugas dicatat, dan terhapus otomatis.
+// ===================================================================
+const SHEET_KEGIATAN = 'KegiatanBerkas';
+const SHEET_BERKAS = 'BerkasWarga';
+const KEGIATAN_HEADERS = ['ID', 'Judul', 'Tujuan', 'Tower', 'Perlu', 'BatasUnggah', 'HapusPada', 'Petugas', 'Status', 'DibuatOleh', 'Dibuat'];
+const BERKAS_HEADERS = ['KegiatanID', 'Username', 'Jenis', 'FileId', 'Diunggah'];
+const BERKAS_JENIS = ['KTP', 'KK'];
+const BERKAS_FOLDER = 'Teras WAP - Berkas Kegiatan';
+const HARI_MS = 86400000;
+
+function lembar_(name, headers) {
+  let sheet = getSheet_(name);
+  if (!sheet) {
+    sheet = SpreadsheetApp.getActiveSpreadsheet().insertSheet(name);
+    sheet.appendRow(headers);
+  }
+  return sheet;
+}
+function kegiatanRows_() { lembar_(SHEET_KEGIATAN, KEGIATAN_HEADERS); return getSheetData_(SHEET_KEGIATAN); }
+function berkasRows_() { lembar_(SHEET_BERKAS, BERKAS_HEADERS); return getSheetData_(SHEET_BERKAS); }
+function cariKegiatan_(id) { return kegiatanRows_().find(function (row) { return String(row.ID) === String(id); }) || null; }
+function waktu_(value) { return new Date(value).getTime(); }
+function tanggalIso_(value) { return value ? Utilities.formatDate(new Date(value), 'Asia/Jakarta', 'yyyy-MM-dd') : ''; }
+function akhirHari_(iso) { return new Date(String(iso) + 'T23:59:59+07:00'); }
+function kegiatanHidup_(row) { return row.Status !== 'Dihapus' && waktu_(row.HapusPada) > Date.now(); }
+function kegiatanTerbuka_(row) { return row.Status === 'Aktif' && waktu_(row.BatasUnggah) >= Date.now(); }
+// Petugas harus masih pengurus saat membuka; dicabut dari Admin berarti aksesnya ikut hilang.
+function petugasSah_(session, kegiatan) {
+  return kecil_(kegiatan.Petugas) === kecil_(session.username) && !!adminAccessOf_(session.username) && !isSuperAdmin_(session.username);
+}
+
+function buangFile_(fileId) {
+  try {
+    // Hapus permanen lewat Drive API; bila ditolak, masuk Sampah (hilang setelah 30 hari).
+    const response = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fileId), {
+      method: 'delete', headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true
+    });
+    if (response.getResponseCode() === 204) return true;
+  } catch (err) { console.error('Hapus permanen gagal: ' + err.message); }
+  try { DriveApp.getFileById(fileId).setTrashed(true); return true; }
+  catch (err) { writeApplicationError_('buangFile_', err, 'sistem'); return false; }
+}
+// Menghapus baris BerkasWarga yang cocok beserta filenya. Baris tetap ada bila file gagal dihapus.
+function hapusBerkas_(cocok) {
+  const sheet = getSheet_(SHEET_BERKAS);
+  if (!sheet) return 0;
+  const values = sheet.getDataRange().getValues();
+  const headers = values[0].map(String);
+  let jumlah = 0;
+  for (let i = values.length - 1; i >= 1; i--) {
+    const row = {};
+    headers.forEach(function (header, c) { row[header] = values[i][c]; });
+    if (cocok(row) && buangFile_(String(row.FileId))) { sheet.deleteRow(i + 1); jumlah++; }
+  }
+  return jumlah;
+}
+function hapusBerkasPengguna_(username) {
+  return hapusBerkas_(function (row) { return kecil_(row.Username) === kecil_(username); });
+}
+function hapusBerkasKedaluwarsa_() {
+  const sheet = getSheet_(SHEET_KEGIATAN);
+  if (!sheet) return 0;
+  const kegiatan = getSheetData_(SHEET_KEGIATAN);
+  const habis = {};
+  kegiatan.forEach(function (row) { if (waktu_(row.HapusPada) <= Date.now()) habis[String(row.ID)] = true; });
+  const jumlah = hapusBerkas_(function (row) { return habis[String(row.KegiatanID)] === true; });
+  const sisa = {};
+  berkasRows_().forEach(function (row) { sisa[String(row.KegiatanID)] = true; });
+  const statusCol = ensureSheetColumn_(sheet, 'Status');
+  kegiatan.forEach(function (row, i) {
+    if (habis[String(row.ID)] && !sisa[String(row.ID)] && row.Status !== 'Dihapus') sheet.getRange(i + 2, statusCol).setValue('Dihapus');
+  });
+  return jumlah;
+}
+
+function getKegiatanBerkas(sessionToken) {
+  const session = requireSession_(sessionToken, SEMUA_PERAN);
+  const me = findWargaRow_(session.username);
+  const tower = me ? wargaTower_(me) : '';
+  const boleh = session.role === 'super_admin';
+  const berkas = berkasRows_();
+  const items = kegiatanRows_().filter(kegiatanHidup_).map(function (row) {
+    const petugas = petugasSah_(session, row);
+    const towerCocok = !!tower && (!row.Tower || normalizeTower_(row.Tower) === tower);
+    const milik = berkas.filter(function (b) { return String(b.KegiatanID) === String(row.ID) && kecil_(b.Username) === kecil_(session.username); }).map(function (b) { return String(b.Jenis); });
+    if (!petugas && !boleh && !milik.length && !(towerCocok && kegiatanTerbuka_(row))) return null;
+    const petugasRow = findWargaRow_(row.Petugas);
+    return {
+      id: String(row.ID), judul: String(row.Judul), tujuan: String(row.Tujuan), tower: normalizeTower_(row.Tower),
+      perlu: String(row.Perlu).split(',').map(function (v) { return v.trim(); }), batas: tanggalIso_(row.BatasUnggah), hapus: tanggalIso_(row.HapusPada),
+      petugas: petugasRow && petugasRow.Nama ? String(petugasRow.Nama) : String(row.Petugas),
+      terbuka: kegiatanTerbuka_(row), bisaUnggah: towerCocok && kegiatanTerbuka_(row), sayaPetugas: petugas, milik: milik
+    };
+  }).filter(Boolean);
+  const admins = boleh ? Object.keys(getAdminAccessMapCached_()).filter(function (name) { return !isSuperAdmin_(name); }) : [];
+  return { success: true, items: items, bolehBuat: boleh, petugas: admins };
+}
+
+function buatKegiatanBerkas(payload) {
+  const session = requireSession_(payload && payload.sessionToken, ['super_admin']);
+  try {
+    const judul = validateString_(payload.judul, 'Nama kegiatan', 3, 80);
+    const tujuan = validateString_(payload.tujuan, 'Tujuan', 10, 300);
+    const perlu = BERKAS_JENIS.filter(function (j) { return (payload.perlu || []).indexOf(j) >= 0; });
+    if (!perlu.length) return { success: false, message: 'Pilih berkas yang diperlukan.' };
+    const tower = String(payload.tower || '');
+    if (tower && !normalizeTower_(tower)) return { success: false, message: 'Pilihan tower tidak valid.' };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(payload.batas || ''))) return { success: false, message: 'Isi batas waktu unggah.' };
+    const batas = akhirHari_(payload.batas);
+    if (!(batas.getTime() > Date.now()) || batas.getTime() > Date.now() + 91 * HARI_MS) return { success: false, message: 'Batas unggah harus antara hari ini dan 90 hari ke depan.' };
+    const simpan = Number(payload.simpanHari);
+    if (!(simpan >= 1 && simpan <= 30 && simpan === Math.floor(simpan))) return { success: false, message: 'Berkas disimpan 1 sampai 30 hari setelah batas unggah.' };
+    const petugas = kecil_(payload.petugas);
+    if (!adminAccessOf_(petugas) || isSuperAdmin_(petugas)) return { success: false, message: 'Petugas harus salah satu akun pengurus.' };
+    return withScriptLock_(function () {
+      const id = Utilities.getUuid();
+      lembar_(SHEET_KEGIATAN, KEGIATAN_HEADERS).appendRow([id, sheetText_(judul), sheetText_(tujuan), tower ? 'Tower ' + normalizeTower_(tower) : '', perlu.join(', '),
+        batas, new Date(batas.getTime() + simpan * HARI_MS), sheetText_(petugas), 'Aktif', sheetText_(session.username), new Date()]);
+      writeAuditLog_('BUAT_KEGIATAN_BERKAS', session.username, id, judul + ' · petugas ' + petugas);
+      notifySuperChange_(session.username, 'Kegiatan berkas baru', judul + ' · petugas: ' + petugas + '.');
+      queuePush_({ usernames: [petugas] }, { title: 'Anda petugas berkas', body: judul, page: 'berkas' });
+      return { success: true, message: 'Kegiatan dibuat.' };
+    });
+  } catch (err) { return { success: false, message: err.message }; }
+}
+
+function tutupKegiatanBerkas(payload) {
+  const session = requireSession_(payload && payload.sessionToken, ['super_admin']);
+  return withScriptLock_(function () {
+    const index = kegiatanRows_().findIndex(function (row) { return String(row.ID) === String(payload.id); });
+    if (index < 0) return { success: false, message: 'Kegiatan tidak ditemukan.' };
+    // Menutup lebih awal sekaligus menghapus semua berkasnya.
+    hapusBerkas_(function (row) { return String(row.KegiatanID) === String(payload.id); });
+    const sheet = getSheet_(SHEET_KEGIATAN);
+    const sisa = berkasRows_().some(function (row) { return String(row.KegiatanID) === String(payload.id); });
+    sheet.getRange(index + 2, ensureSheetColumn_(sheet, 'HapusPada')).setValue(new Date());
+    sheet.getRange(index + 2, ensureSheetColumn_(sheet, 'Status')).setValue(sisa ? 'Aktif' : 'Dihapus');
+    writeAuditLog_('TUTUP_KEGIATAN_BERKAS', session.username, payload.id, sisa ? 'ada berkas gagal dihapus' : 'berkas dihapus');
+    return { success: !sisa, message: sisa ? 'Sebagian berkas gagal dihapus. Akan dicoba lagi otomatis.' : 'Kegiatan ditutup dan berkasnya dihapus.' };
+  });
+}
+
+function unggahBerkas(payload) {
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
+  try {
+    if (payload.setuju !== true) return { success: false, message: 'Centang persetujuan dulu.' };
+    validateFilePayload_(payload.file, true);
+    const jenis = String(payload.jenis || '');
+    return withScriptLock_(function () {
+      const kegiatan = cariKegiatan_(payload.id);
+      if (!kegiatan || !kegiatanHidup_(kegiatan) || !kegiatanTerbuka_(kegiatan)) return { success: false, message: 'Kegiatan ini sudah ditutup.' };
+      const me = findWargaRow_(session.username);
+      if (!me || !isProfileCompleteValue_(me.ProfileComplete)) return { success: false, message: 'Lengkapi Profil dulu.' };
+      if (kegiatan.Tower && normalizeTower_(kegiatan.Tower) !== wargaTower_(me)) return { success: false, message: 'Kegiatan ini untuk ' + kegiatan.Tower + '.' };
+      if (String(kegiatan.Perlu).split(', ').indexOf(jenis) < 0) return { success: false, message: 'Berkas ini tidak diminta.' };
+      berkasRows_();
+      hapusBerkas_(function (row) { return String(row.KegiatanID) === String(kegiatan.ID) && kecil_(row.Username) === kecil_(session.username) && row.Jenis === jenis; });
+      const ext = { 'image/png': '.png', 'image/webp': '.webp' }[String(payload.file.mimeType).toLowerCase()] || '.jpg';
+      const blob = Utilities.newBlob(Utilities.base64Decode(payload.file.base64), payload.file.mimeType, Utilities.getUuid() + ext);
+      const file = getManagedDriveFolder_(BERKAS_FOLDER).createFile(blob);
+      getSheet_(SHEET_BERKAS).appendRow([String(kegiatan.ID), sheetText_(session.username), jenis, file.getId(), new Date()]);
+      writeAuditLog_('UNGGAH_BERKAS', session.username, kegiatan.ID, jenis);
+      return { success: true, message: jenis + ' tersimpan. Terhapus otomatis ' + tanggalIso_(kegiatan.HapusPada) + '.' };
+    });
+  } catch (err) {
+    writeApplicationError_('unggahBerkas', err, session.username);
+    return { success: false, message: err.message };
+  }
+}
+
+function hapusBerkasSaya(payload) {
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
+  return withScriptLock_(function () {
+    const n = hapusBerkas_(function (row) { return String(row.KegiatanID) === String(payload.id) && kecil_(row.Username) === kecil_(session.username); });
+    writeAuditLog_('HAPUS_BERKAS_SENDIRI', session.username, payload.id, String(n));
+    return { success: n > 0, message: n > 0 ? 'Berkas Anda sudah dihapus.' : 'Tidak ada berkas untuk dihapus.' };
+  });
+}
+
+function getPesertaBerkas(sessionToken, id) {
+  const session = requireSession_(sessionToken, SEMUA_PERAN);
+  const kegiatan = cariKegiatan_(id);
+  if (!kegiatan || !kegiatanHidup_(kegiatan) || !petugasSah_(session, kegiatan)) return { success: false, message: 'Hanya petugas kegiatan ini yang bisa melihat.' };
+  const warga = getSheetData_(SHEET_WARGA);
+  const peserta = {};
+  berkasRows_().filter(function (row) { return String(row.KegiatanID) === String(id); }).forEach(function (row) {
+    const key = kecil_(row.Username);
+    if (!peserta[key]) peserta[key] = Object.assign(ringkasHunian_(cariWarga_(warga, key) || { Username: row.Username }), { jenis: [] });
+    peserta[key].jenis.push(String(row.Jenis));
+  });
+  return { success: true, peserta: Object.keys(peserta).map(function (key) { return peserta[key]; }) };
+}
+
+function lihatBerkas(payload) {
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
+  const username = kecil_(payload.username) || kecil_(session.username);
+  const kegiatan = cariKegiatan_(payload.id);
+  const milikSendiri = username === kecil_(session.username);
+  if (!kegiatan || !kegiatanHidup_(kegiatan) || (!milikSendiri && !petugasSah_(session, kegiatan))) return { success: false, message: 'Anda tidak memiliki akses ke berkas ini.' };
+  const row = berkasRows_().find(function (b) { return String(b.KegiatanID) === String(kegiatan.ID) && kecil_(b.Username) === username && b.Jenis === payload.jenis; });
+  if (!row) return { success: false, message: 'Berkas tidak ditemukan.' };
+  const blob = DriveApp.getFileById(String(row.FileId)).getBlob();
+  if (!milikSendiri) {
+    withScriptLock_(function () {
+      writeAuditLog_('LIHAT_BERKAS', session.username, row.Username, kegiatan.ID + ' ' + row.Jenis);
+      queuePush_({ usernames: [String(row.Username)] }, { title: 'Berkas Anda dibuka', body: row.Jenis + ' Anda dibuka petugas untuk ' + kegiatan.Judul + '.', page: 'berkas' });
+    });
+  }
+  return { success: true, mimeType: String(blob.getContentType()), base64: Utilities.base64Encode(blob.getBytes()) };
 }

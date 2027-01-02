@@ -978,6 +978,8 @@
     else if (page === 'papanDetail') renderPapanDetail();
     else if (page === 'apresiasi') renderApresiasi();
     else if (page === 'tulisApresiasi') renderTulisApresiasi();
+    else if (page === 'verifikasi') renderVerifikasi();
+    else if (page === 'berkas') renderBerkas();
   }
 
   // ===================================================================
@@ -2533,6 +2535,191 @@
       .setJelajahCommentVisibility({ reviewId: reviewId, visible: !visible, sessionToken: currentUser.sessionToken });
   }
 
+  // ===================================================================
+  // v2.1: VERIFIKASI HUNIAN
+  // ===================================================================
+  let verifikasiData = null;
+  let berkasData = null;
+  function panggil(gagal, sukses) {
+    return runServerWithLoader().withSuccessHandler(function (result) {
+      if (!result || !result.success) { showAppNotice((result && result.message) || gagal, 'error'); return; }
+      sukses(result);
+    }).withFailureHandler(function (err) { showAppNotice(gagal + ' ' + (err && err.message || ''), 'error'); });
+  }
+  function halaman(judul, isi) {
+    document.getElementById('pageContent').innerHTML = getTopBar(judul) + '<div class="page-title">' + escapeHtml(judul) + '</div>' + isi + getCopyrightFooter();
+  }
+  function unitWarga(w) { return [towerName(w.tower), w.unit ? 'Unit ' + w.unit : ''].filter(Boolean).join(' · '); }
+  function barisWarga(w, tombol) {
+    return '<div class="card"><div class="card-title">' + escapeHtml(w.nama || w.username) + '</div><div class="card-detail">' + escapeHtml(unitWarga(w)) + '<br>@' + escapeHtml(w.username) + '</div>' + (tombol || '') + '</div>';
+  }
+  // Username hanya [a-z0-9_], tetapi tetap di-escape karena berasal dari Sheet.
+  function tombolAksi(kelas, label, fungsi, args) {
+    return '<button type="button" class="' + kelas + '" onclick="' + fungsi + '(' + escapeAttr(args.map(function (a) { return JSON.stringify(String(a)); }).join(',')) + ')">' + escapeHtml(label) + '</button>';
+  }
+
+  function renderVerifikasi() {
+    panggil('Data verifikasi belum bisa dimuat.', function (data) {
+      if (currentPage !== 'verifikasi') return;
+      verifikasiData = data;
+      const saya = data.saya;
+      let html = '';
+      if (saya) {
+        const teks = { 'Terverifikasi': 'Terverifikasi sebagai pemegang BAST.', 'Serumah': 'Terverifikasi sebagai anggota serumah ' + saya.induk + '.',
+          'Diajukan': 'Menunggu dicocokkan Ketua Paguyuban.', 'Serumah diajukan': 'Menunggu persetujuan ' + saya.induk + '.', 'Ditolak': 'Belum cocok dengan daftar BAST. Periksa Profil, lalu ajukan lagi.' };
+        html += '<div class="card"><div class="card-title">Status saya</div><div class="card-detail">' + escapeHtml(unitWarga(saya)) + '<br>' + escapeHtml(teks[saya.status] || 'Belum diverifikasi. Aplikasi tetap bisa dipakai seperti biasa.') + '</div>';
+        if (!saya.profilLengkap || !saya.unit) html += '<button type="button" class="btn-secondary" onclick="navigateTo(\'profil\')">Lengkapi Profil dulu</button>';
+        else if (saya.status === '' || saya.status === 'Ditolak') html += tombolAksi('btn-primary', 'Saya pemegang BAST', 'ajukanHunian', ['bast']) + tombolAksi('btn-secondary', 'Saya anggota serumah', 'ajukanHunian', ['serumah']);
+        html += '</div>';
+      }
+      if (data.permintaanSerumah.length) html += '<h2 class="beranda-section-label">Permintaan serumah</h2>' + data.permintaanSerumah.map(function (w) {
+        return barisWarga(w, tombolAksi('btn-primary', 'Setujui', 'putusSerumah', [w.username, 'setuju']) + tombolAksi('btn-secondary', 'Tolak', 'putusSerumah', [w.username, 'tolak']));
+      }).join('');
+      if (data.anggota.length) html += '<h2 class="beranda-section-label">Anggota serumah saya</h2>' + data.anggota.map(function (w) { return barisWarga(w, tombolAksi('btn-danger-outline', 'Cabut', 'putusSerumah', [w.username, 'cabut'])); }).join('');
+      if (data.antrean) {
+        html += '<h2 class="beranda-section-label">Verifikasi BAST (' + data.antrean.length + ' menunggu)</h2>' +
+          '<div class="card"><div class="field"><label for="cariTower">Tower</label><select id="cariTower" onchange="saringAntrean()">' + towerOptions('') + '</select></div>' +
+          '<div class="field"><label for="cariUnit">Cari unit atau nama</label><input type="text" id="cariUnit" oninput="saringAntrean()" placeholder="Contoh: 0501"></div></div><div id="daftarAntrean"></div>';
+      }
+      if (data.bolehAturKetua) {
+        html += '<h2 class="beranda-section-label">Ketua verifikator</h2><div class="card"><div class="card-detail">' + escapeHtml(data.ketua ? 'Saat ini: ' + data.ketua : 'Belum ditunjuk.') + '</div>' +
+          '<div class="field"><label for="ketuaUsername">Username akun Ketua</label><input type="text" id="ketuaUsername" autocomplete="off" autocapitalize="none"></div>' +
+          '<button type="button" class="btn-secondary" onclick="tunjukKetua()">Tunjuk</button></div>';
+      }
+      halaman('Verifikasi Hunian', html);
+      saringAntrean();
+    }).getVerifikasiHunian(currentUser.sessionToken);
+  }
+  function saringAntrean() {
+    const wadah = document.getElementById('daftarAntrean');
+    if (!wadah || !verifikasiData) return;
+    const tower = document.getElementById('cariTower').value, cari = document.getElementById('cariUnit').value.trim().toLowerCase();
+    const cocok = function (w) { return (!tower || w.tower === tower) && (!cari || (w.unit + ' ' + w.nama + ' ' + w.username).toLowerCase().indexOf(cari) >= 0); };
+    const antre = verifikasiData.antrean.filter(cocok);
+    let html = antre.slice(0, 30).map(function (w) {
+      return barisWarga(w, tombolAksi('btn-primary', 'Sesuai', 'putusBast', [w.username, 'sesuai']) + tombolAksi('btn-secondary', 'Tidak sesuai', 'putusBast', [w.username, 'tidak']));
+    }).join('') || '<div class="empty-state">Tidak ada yang menunggu.</div>';
+    if (antre.length > 30) html += '<p class="access-note">Menampilkan 30 dari ' + antre.length + '. Persempit dengan pencarian.</p>';
+    // Yang sudah terverifikasi hanya muncul saat dicari, untuk dicabut bila perlu.
+    if (cari) html += verifikasiData.sah.filter(cocok).slice(0, 10).map(function (w) { return barisWarga(w, tombolAksi('btn-danger-outline', 'Cabut verifikasi', 'putusBast', [w.username, 'cabut'])); }).join('');
+    wadah.innerHTML = html;
+  }
+  function kirimHunian(fungsi, payload) {
+    payload.sessionToken = currentUser.sessionToken;
+    const runner = panggil('Belum tersimpan.', function (result) { showAppNotice(result.message, 'success'); if (currentPage === 'verifikasi') renderVerifikasi(); });
+    runner[fungsi](payload);
+  }
+  function ajukanHunian(jenis) { kirimHunian('ajukanVerifikasi', { jenis: jenis }); }
+  function putusBast(username, keputusan) {
+    const kirim = function () { kirimHunian('putuskanBast', { username: username, keputusan: keputusan }); };
+    if (keputusan === 'cabut') showAppConfirm('Cabut verifikasi ' + username + '? Anggota serumahnya ikut gugur.', kirim, 'Cabut'); else kirim();
+  }
+  function putusSerumah(username, keputusan) { kirimHunian('putuskanSerumah', { username: username, keputusan: keputusan }); }
+  function tunjukKetua() {
+    const username = document.getElementById('ketuaUsername').value.trim();
+    if (!username) { showAppNotice('Isi username Ketua.', 'error'); return; }
+    showAppConfirm('Tunjuk ' + username + ' sebagai satu-satunya verifikator BAST? Ketua sebelumnya kehilangan hak ini.', function () { kirimHunian('setKetuaVerifikator', { username: username }); }, 'Tunjuk');
+  }
+
+  // ===================================================================
+  // v2.1: BERKAS KEGIATAN (KTP/KK)
+  // ===================================================================
+  function tanggalPanjang(iso) {
+    const d = new Date(iso + 'T12:00:00+07:00');
+    return isNaN(d) ? iso : d.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
+  }
+  function renderBerkas() {
+    panggil('Daftar kegiatan belum bisa dimuat.', function (data) {
+      if (currentPage !== 'berkas') return;
+      berkasData = data;
+      let html = data.items.map(function (k) {
+        let isi = '<div class="card"><div class="card-title">' + escapeHtml(k.judul) + '</div><div class="card-detail">' + escapeHtml(k.tujuan) + '<br>' +
+          escapeHtml((k.tower ? 'Tower ' + k.tower : 'Semua tower') + ' · unggah sampai ' + tanggalPanjang(k.batas)) + '<br>' +
+          escapeHtml('Hanya Anda dan ' + k.petugas + ' yang bisa membuka. Terhapus ' + tanggalPanjang(k.hapus) + '.') + '</div>';
+        if (k.bisaUnggah) {
+          isi += '<label class="access-option"><input type="checkbox" id="setuju-' + escapeAttr(k.id) + '"><span>Saya setuju berkas ini dipakai hanya untuk kegiatan di atas.<small>Untuk KK berisi data anak, saya orang tua atau walinya.</small></span></label>';
+          isi += k.perlu.map(function (j) {
+            return '<div class="field"><label>' + escapeHtml((k.milik.indexOf(j) >= 0 ? 'Ganti foto ' : 'Unggah foto ') + j) + '</label><input type="file" accept="image/*" onchange="unggahFoto(this,' + escapeAttr(JSON.stringify(k.id) + ',' + JSON.stringify(j)) + ')"></div>';
+          }).join('');
+        }
+        k.milik.forEach(function (j) { isi += tombolAksi('btn-secondary', 'Lihat ' + j + ' saya', 'bukaBerkas', [k.id, '', j]); });
+        if (k.milik.length) isi += tombolAksi('btn-danger-outline', 'Hapus berkas saya', 'hapusBerkasKu', [k.id]);
+        if (k.sayaPetugas) isi += tombolAksi('btn-secondary', 'Lihat peserta', 'lihatPeserta', [k.id]) + '<div id="peserta-' + escapeAttr(k.id) + '"></div>';
+        if (data.bolehBuat) isi += tombolAksi('btn-danger-outline', 'Tutup dan hapus semua berkas', 'tutupKegiatan', [k.id]);
+        return isi + '</div>';
+      }).join('') || '<div class="empty-state">Belum ada kegiatan yang meminta berkas. Anda tidak perlu mengunggah apa pun.</div>';
+      if (data.bolehBuat) {
+        const besok = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+        html += '<h2 class="beranda-section-label">Buat kegiatan</h2><div class="card">' +
+          '<div class="field"><label for="kgJudul">Nama kegiatan</label><input type="text" id="kgJudul" maxlength="80"></div>' +
+          '<div class="field"><label for="kgTujuan">Untuk apa berkasnya</label><textarea id="kgTujuan" maxlength="300" rows="3"></textarea></div>' +
+          '<label class="access-option"><input type="checkbox" name="kgPerlu" value="KTP"><span>Foto KTP</span></label>' +
+          '<label class="access-option"><input type="checkbox" name="kgPerlu" value="KK"><span>Foto KK</span></label>' +
+          '<div class="field"><label for="kgTower">Tower</label><select id="kgTower"><option value="">Semua tower</option><option value="1">Tower 1</option><option value="2">Tower 2</option><option value="3">Tower 3</option></select></div>' +
+          '<div class="field"><label for="kgBatas">Batas unggah</label><input type="date" id="kgBatas" value="' + besok + '"></div>' +
+          '<div class="field"><label for="kgSimpan">Hapus berapa hari setelah batas</label><input type="number" id="kgSimpan" min="1" max="30" value="14"></div>' +
+          '<div class="field"><label for="kgPetugas">Satu petugas yang boleh membuka</label><select id="kgPetugas">' + data.petugas.map(function (u) { return '<option value="' + escapeAttr(u) + '">' + escapeHtml(u) + '</option>'; }).join('') + '</select></div>' +
+          '<button type="button" class="btn-primary" onclick="buatKegiatan()">Buat kegiatan</button></div>';
+      }
+      halaman('Berkas Kegiatan', html);
+    }).getKegiatanBerkas(currentUser.sessionToken);
+  }
+  function kirimBerkas(fungsi, payload) {
+    payload.sessionToken = currentUser.sessionToken;
+    const runner = panggil('Belum tersimpan.', function (result) { showAppNotice(result.message, 'success'); if (currentPage === 'berkas') renderBerkas(); });
+    runner[fungsi](payload);
+  }
+  function buatKegiatan() {
+    const nilai = function (id) { return document.getElementById(id).value.trim(); };
+    kirimBerkas('buatKegiatanBerkas', { judul: nilai('kgJudul'), tujuan: nilai('kgTujuan'), perlu: checkedValues('kgPerlu'), tower: nilai('kgTower'), batas: nilai('kgBatas'), simpanHari: Number(nilai('kgSimpan')), petugas: nilai('kgPetugas') });
+  }
+  // Foto diperkecil di HP: cukup terbaca, hemat kuota, dan data lokasi (EXIF) ikut terbuang.
+  function unggahFoto(input, id, jenis) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    const setuju = document.getElementById('setuju-' + id);
+    if (!setuju || !setuju.checked) { input.value = ''; showAppNotice('Centang persetujuan dulu.', 'error'); return; }
+    const finish = beginClientProcess('Menyiapkan foto…');
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    const selesai = function () { finish(); URL.revokeObjectURL(url); input.value = ''; };
+    img.onload = function () {
+      const skala = Math.min(1, 1600 / Math.max(img.width, img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * skala); canvas.height = Math.round(img.height * skala);
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      const data = canvas.toDataURL('image/jpeg', 0.82).split(',')[1];
+      selesai();
+      kirimBerkas('unggahBerkas', { id: id, jenis: jenis, setuju: true, file: { base64: data, mimeType: 'image/jpeg', fileName: jenis + '.jpg' } });
+    };
+    img.onerror = function () { selesai(); showAppNotice('Foto tidak dapat dibaca.', 'error'); };
+    img.src = url;
+  }
+  function bukaBerkas(id, username, jenis) {
+    panggil('Berkas tidak bisa dibuka.', function (result) {
+      const lapis = document.createElement('div');
+      lapis.className = 'app-dialog-overlay berkas-lihat';
+      const img = document.createElement('img');
+      img.alt = jenis;
+      img.src = 'data:' + result.mimeType + ';base64,' + result.base64;
+      const tutup = document.createElement('button');
+      tutup.type = 'button'; tutup.className = 'btn-secondary'; tutup.textContent = 'Tutup';
+      tutup.onclick = function () { lapis.remove(); };
+      lapis.appendChild(img); lapis.appendChild(tutup); document.body.appendChild(lapis);
+    }).lihatBerkas({ id: id, username: username, jenis: jenis, sessionToken: currentUser.sessionToken });
+  }
+  function lihatPeserta(id) {
+    panggil('Daftar peserta belum bisa dimuat.', function (result) {
+      const wadah = document.getElementById('peserta-' + id);
+      if (!wadah) return;
+      wadah.innerHTML = result.peserta.map(function (w) {
+        return barisWarga(w, w.jenis.map(function (j) { return tombolAksi('btn-secondary', 'Buka ' + j, 'bukaBerkas', [id, w.username, j]); }).join(''));
+      }).join('') || '<div class="empty-state">Belum ada yang mengunggah.</div>';
+    }).getPesertaBerkas(currentUser.sessionToken, id);
+  }
+  function hapusBerkasKu(id) { showAppConfirm('Hapus berkas Anda dari kegiatan ini?', function () { kirimBerkas('hapusBerkasSaya', { id: id }); }, 'Hapus'); }
+  function tutupKegiatan(id) { showAppConfirm('Tutup kegiatan ini dan hapus semua berkas yang sudah diunggah? Tidak bisa dibatalkan.', function () { kirimBerkas('tutupKegiatanBerkas', { id: id }); }, 'Tutup dan hapus'); }
+
   // v15: pintu masuk admin ke layanan warga. Isinya sama dengan Menu warga
   // (termasuk Kalender Kerja), hanya Masukan Pengembangan yang khusus warga.
   function renderKartuPribadi() { renderUserMenu(true); }
@@ -2544,6 +2731,8 @@
       ['kontakDarurat', ic('siren'), 'Kontak Darurat', 'Nomor untuk keadaan darurat'],
       ['kontakPenting', ic('book-user'), 'Kontak Penting', 'Nomor penting di lingkungan'],
       ['profil', ic('user'), 'Profil Saya', 'Perbarui data dan nomor WhatsApp'],
+      ['verifikasi', ic('shield-check'), 'Verifikasi Hunian', 'Status pemegang BAST dan anggota serumah'],
+      ['berkas', ic('file-text'), 'Berkas Kegiatan', 'Unggah KTP atau KK saat ada kegiatan'],
       ['jelajahSekitar', ic('compass'), 'Jelajah Sekitar', 'Cari dan bagikan rekomendasi'],
       ['papanTindakLanjut', ic('chart-column'), 'Papan Tindak Lanjut', 'Perkembangan aspirasi fasilitas bersama'],
       ['apresiasi', ic('heart-handshake'), 'Dinding Apresiasi', 'Ucapan terima kasih warga'],

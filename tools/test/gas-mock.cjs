@@ -100,7 +100,25 @@ function createContext(options) {
     const res = (options.http || function () { return { code: 200, body: '{}' }; })(url, params);
     return { getResponseCode: function () { return res.code; }, getContentText: function () { return res.body; }, getAllHeaders: function () { return res.headers || {}; } };
   } };
+  // Tiruan Drive: files[id] = { data, mime, trashed, deleted }.
+  const drive = { files: {}, deleteCode: 204 };
+  const fileOf = function (id) {
+    const f = drive.files[id];
+    if (!f || f.deleted) throw new Error('File tidak ada');
+    return { getId: function () { return id; }, getUrl: function () { return 'https://drive.google.com/file/d/' + id; }, setTrashed: function (v) { f.trashed = v; },
+      getBlob: function () { return { getContentType: function () { return f.mime; }, getBytes: function () { return f.data; } }; } };
+  };
+  const folder = { getId: function () { return 'folder-1'; }, createFile: function (blob) {
+    const id = 'file-' + crypto.randomUUID(); drive.files[id] = { data: blob.data, mime: blob.mime, name: blob.name, trashed: false, deleted: false }; return fileOf(id);
+  } };
+  const driveHttp = function (url, params) {
+    const m = /googleapis\.com\/drive\/v3\/files\/([^?]+)/.exec(url);
+    if (!m || !params || params.method !== 'delete') return null;
+    if (drive.deleteCode === 204 && drive.files[m[1]]) drive.files[m[1]].deleted = true;
+    return { getResponseCode: function () { return drive.deleteCode; }, getContentText: function () { return ''; } };
+  };
   const ctx = {
+    DriveApp: { getFolderById: function () { return folder; }, getFoldersByName: function () { return { hasNext: function () { return false; } }; }, createFolder: function () { return folder; }, getFileById: fileOf },
     console: console, JSON: JSON, Math: Math, Date: FakeDate, Number: Number, String: String, Array: Array, Object: Object,
     RegExp: RegExp, Error: Error, Set: Set,
     CacheService: { getScriptCache: function () { return {
@@ -119,6 +137,9 @@ function createContext(options) {
       releaseLock: function () { lockHeld = Math.max(0, lockHeld - 1); }
     }; } },
     Utilities: {
+      base64Decode: function (t) { return toSigned(Buffer.from(String(t), 'base64')); },
+      base64Encode: function (b) { return Buffer.from(Array.from(b).map(function (x) { return x & 255; })).toString('base64'); },
+      newBlob: function (data, mime, name) { return { data: data, mime: mime, name: name }; },
       getUuid: function () { return crypto.randomUUID(); },
       DigestAlgorithm: { SHA_256: 'sha256', MD5: 'md5' }, Charset: { UTF_8: 'utf8' },
       computeDigest: function (alg, text) { return toSigned(crypto.createHash('sha256').update(String(text), 'utf8').digest()); },
@@ -138,7 +159,7 @@ function createContext(options) {
       }
     },
     UrlFetchApp: {
-      fetch: function (url, params) { return http.fetch(url, params); },
+      fetch: function (url, params) { return driveHttp(url, params) || http.fetch(url, params); },
       fetchAll: function (requests) { http.batches.push(requests.length); return requests.map(function (r) { return http.fetch(r.url, r); }); }
     },
     // Tiruan layanan Maps: options.maps = { geocode(query) -> {results}, reverse(lat,lng) -> {results} }
@@ -147,6 +168,7 @@ function createContext(options) {
       geocode: function (q) { (ctx.__geoCalls = ctx.__geoCalls || []).push(q); return (options.maps && options.maps.geocode || function () { return { status: 'ZERO_RESULTS', results: [] }; })(q); },
       reverseGeocode: function (la, ln) { (ctx.__geoCalls = ctx.__geoCalls || []).push(la + ',' + ln); return (options.maps && options.maps.reverse || function () { return { results: [] }; })(la, ln); } }; return g; } },
     ScriptApp: {
+      getOAuthToken: function () { return 'token-uji'; },
       getService: function () { return { getUrl: function () { return 'https://script.google.com/macros/s/TEST/exec'; } }; },
       getProjectTriggers: function () { return triggers.slice(); },
       deleteTrigger: function (t) { triggers.splice(triggers.indexOf(t), 1); },
@@ -178,7 +200,7 @@ function createContext(options) {
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(options.codePath, 'utf8'), ctx, { filename: 'Code.gs' });
   return {
-    ctx: ctx, sheets: sheets, cacheStore: cacheStore, props: props,
+    ctx: ctx, drive: drive, sheets: sheets, cacheStore: cacheStore, props: props,
     advance: function (ms) { now += ms; },
     clearCache: function () { Object.keys(cacheStore).forEach(function (k) { delete cacheStore[k]; }); },
     lockHeld: function () { return lockHeld; },
