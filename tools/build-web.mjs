@@ -61,9 +61,9 @@ html = replaceOnce(html, '<meta name="viewport" content="width=device-width, ini
   [
     '<meta charset="utf-8">',
     '  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
-    '  <title>Teras Tower 2</title>',
+    '  <title>Teras WAP</title>',
     '  <meta name="theme-color" content="#0E9CBF">',
-    '  <meta name="description" content="Aplikasi warga Tower 2 Wisma Atlet Pademangan">',
+    '  <meta name="description" content="Aplikasi warga Tower 1, 2, dan 3 Wisma Atlet Pademangan">',
     '  <meta name="apple-mobile-web-app-capable" content="yes">',
     '  <meta name="mobile-web-app-capable" content="yes">',
     '  <meta name="apple-mobile-web-app-title" content="Teras T2">',
@@ -83,7 +83,7 @@ html = replaceOnce(html, "<?!= include('JavaScript'); ?>",
   '<script src="app.js"></script>\n  <script src="app-shell.js"></script>', 'include JavaScript');
 html = replaceOnce(html, '<body>\n',
   '<body>\n  <div id="tt2Splash" class="tt2-splash" role="status" aria-live="polite"><div class="tt2-splash-box">' +
-  '<img class="tt2-splash-logo" src="icons/logo.png" alt="Teras Tower 2 — Wisma Atlet Pademangan"><div class="tt2-splash-spinner" aria-hidden="true"></div>' +
+  '<img class="tt2-splash-logo" src="icons/logo.png" alt="Teras WAP — Wisma Atlet Pademangan"><div class="tt2-splash-spinner" aria-hidden="true"></div>' +
   '<div class="tt2-splash-text">Menyiapkan aplikasi…</div></div></div>\n', 'body');
 if (/<\?/.test(html)) throw new Error('Masih ada scriptlet Apps Script (<? ... ?>) di Index.html hasil build.');
 if (!html.includes('config.js')) throw new Error('Blok variabel awal tidak terganti.');

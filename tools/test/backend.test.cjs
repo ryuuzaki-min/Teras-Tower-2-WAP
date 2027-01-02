@@ -132,7 +132,7 @@ test('doPost: memanggil fungsi yang diizinkan dan meneruskan argumen', function 
   assert.strictEqual(r.ok, true);
   assert.strictEqual(r.result.success, true);
   const v = post(env, 'validateSession', [r.result.user.sessionToken]);
-  assert.deepStrictEqual(v, { ok: true, result: { valid: true, username: 'sari', role: 'resident' } });
+  assert.deepStrictEqual(v, { ok: true, result: { valid: true, username: 'sari', role: 'resident', akses: { role: 'resident', hak: [], kategori: null, tower: null, akunTeknis: false } } });
 });
 
 test('doPost: menolak fungsi privat, doGet, dan nama asing', function () {

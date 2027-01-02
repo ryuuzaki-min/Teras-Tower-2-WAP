@@ -12,7 +12,7 @@
       <div class="login-card">
         <h1>Selamat Datang</h1>
         <p class="prolog-text"><?= appInfo.Deskripsi ?></p>
-        <p class="scope-note" id="loginScopeNote"><strong>Untuk Tower 2.</strong> Penghuni, pengunjung, dan siapa pun yang pernah berada di Tower 2 boleh memberi masukan. Aplikasi ini tidak terhubung langsung ke Tenant Relation WAP, hanya ke Paguyuban yang diwakili Koordinator Tower 2 WAP.</p>
+        <p class="scope-note" id="loginScopeNote"><strong>Untuk Tower 1, 2, dan 3.</strong> Penghuni, pengunjung, dan siapa pun yang pernah berada di Wisma Atlet Pademangan boleh memberi masukan. Aplikasi ini tidak terhubung langsung ke Tenant Relation WAP, hanya ke Paguyuban warga.</p>
         <div class="auth-toggle">
           <button class="auth-toggle-btn active" id="tabLogin" onclick="showAuthTab('login')">Masuk</button>
           <button class="auth-toggle-btn" id="tabRegister" onclick="showAuthTab('register')">Buat Akun</button>
@@ -109,6 +109,11 @@
               <option value="">-- Pilih --</option>
             </select>
           </div>
+          <div class="field">
+            <label for="profTower">Tower</label>
+            <select id="profTower" onchange="onTowerChange('prof')"><option value="">-- Pilih tower --</option><option value="1">Tower 1</option><option value="2">Tower 2</option><option value="3">Tower 3</option></select>
+            <small class="input-hint">Bukan penghuni? Pilih tower yang paling sering Anda datangi.</small>
+          </div>
           <div class="floor-unit-row" id="wrapProfFloorUnit" style="display:none;">
             <div class="field" id="wrapProfLantai">
               <label>Lantai</label>
@@ -131,7 +136,7 @@
     <!-- MAIN SCREEN -->
     <div id="mainScreen" class="screen" style="display:none;">
       <div id="appHeader" class="app-header" onclick="navigateTo('beranda')" style="cursor:pointer;" title="Ke Beranda">
-        <div class="app-header-brand">TERAS TOWER 2</div>
+        <div class="app-header-brand">TERAS WAP</div>
         <div class="app-header-tagline">Dari Teras, Kita Rawat Rumah Kedua.</div>
       </div>
       <div class="account-switcher" id="accountSwitcher">

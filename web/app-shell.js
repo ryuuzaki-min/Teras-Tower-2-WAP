@@ -237,7 +237,7 @@
     var P = setupPushListeners();
     if (!P) return;
     var channel = P.createChannel
-      ? P.createChannel({ id: 'tt2_umum', name: 'Pemberitahuan Tower 2', description: 'Pengumuman, agenda, dan kabar aspirasi', importance: 4, visibility: 1 }).catch(function () {})
+      ? P.createChannel({ id: 'tt2_umum', name: 'Pemberitahuan WAP', description: 'Pengumuman, agenda, dan kabar aspirasi', importance: 4, visibility: 1 }).catch(function () {})
       : Promise.resolve();
     channel.then(function () { return P.checkPermissions(); })
       .then(function (status) {

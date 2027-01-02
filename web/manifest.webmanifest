@@ -1,7 +1,7 @@
 {
-  "name": "Teras Tower 2",
-  "short_name": "Teras T2",
-  "description": "Untuk penghuni dan pengunjung Tower 2 Wisma Atlet Pademangan. Tidak terhubung langsung ke Tenant Relation WAP.",
+  "name": "Teras WAP",
+  "short_name": "Teras WAP",
+  "description": "Untuk penghuni dan pengunjung Tower 1, 2, dan 3 Wisma Atlet Pademangan. Tidak terhubung langsung ke Tenant Relation WAP.",
   "lang": "id",
   "start_url": "./",
   "scope": "./",

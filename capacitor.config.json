@@ -1,6 +1,6 @@
 {
   "appId": "id.terastower2.app",
-  "appName": "Teras Tower 2",
+  "appName": "Teras WAP",
   "webDir": "www",
   "android": {
     "allowMixedContent": false,

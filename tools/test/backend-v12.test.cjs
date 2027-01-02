@@ -403,7 +403,7 @@ test('v15: Penyimpanan Data - perkiraan baris per sheet, khusus Super Admin', fu
   const budiToken = login(e, 'budi');
   assert.throws(function () { e.ctx.getStorageInfo(budiToken); }, 'warga tidak boleh');
   const realSession = e.ctx.requireSession_;
-  e.ctx.requireSession_ = function (token, roles) { assert.deepStrictEqual(Array.from(roles), ['super_admin']); return { username: 'boss', role: 'super_admin' }; };
+  e.ctx.requireSession_ = function (token, roles) { assert.deepStrictEqual(Array.from(roles), ['teknis']); return { username: 'boss', role: 'super_admin' }; };
   const info = e.ctx.getStorageInfo('token-super');
   e.ctx.requireSession_ = realSession;
   const w = info.sheets.filter(function (x) { return x.name === 'WargaBaru'; })[0];
@@ -729,7 +729,7 @@ test('v18: hapus akun mandiri menghapus data pribadi dan menganonimkan isi yang 
   assert.strictEqual(e.ctx.nameInitials_('budi santoso wijaya kusuma'), 'B.S.W.');
   // tempatnya tetap ada untuk warga lain, tanpa nama
   const list = e.ctx.getJelajahSekitar(login(e, 'sari')).recommendations;
-  assert.strictEqual(list.find(function (x) { return x.id === rec.id; }).namaPengirim, 'Warga Tower 2');
+  assert.strictEqual(list.find(function (x) { return x.id === rec.id; }).namaPengirim, 'Warga WAP');
 });
 
 test('v18 A3: warga lain melihat jenis warga, admin melihat nama asli di Kelola Jelajah', function () {
@@ -740,7 +740,7 @@ test('v18 A3: warga lain melihat jenis warga, admin melihat nama asli di Kelola 
   e.ctx.submitJelajahReview({ sessionToken: ta, recommendationId: rec.id, rating: 5, comment: 'Mantap' });
   const viewSari = e.ctx.getJelajahSekitar(login(e, 'sari')).recommendations.find(function (x) { return x.id === rec.id; });
   assert.strictEqual(viewSari.namaPengirim, 'Penghuni');
-  assert.strictEqual(viewSari.featuredCommentName, 'Pengurus Tower 2');
+  assert.strictEqual(viewSari.featuredCommentName, 'Pengurus');
   const detail = e.ctx.getJelajahRecommendationDetail ? e.ctx.getJelajahRecommendationDetail(login(e, 'sari'), rec.id) : null;
   if (detail) assert.ok(detail.comments.every(function (c) { return c.nama !== 'Admin' && c.nama !== 'admin1'; }));
   const adminView = e.ctx.getKelolaJelajah(ta).recommendations.find(function (x) { return x.id === rec.id; });
@@ -976,9 +976,9 @@ test('v19 FAQ: entri fitur baru ditambahkan sekali ke FAQ yang sudah ada tanpa m
   const rows = e.sheets.FAQ.data;
   assert.strictEqual(rows[1][4], 'Jawaban admin', 'isi lama tetap');
   assert.strictEqual(rows.filter(function (r) { return r[3] === 'Apa itu Dinding Apresiasi?'; }).length, 1, 'pertanyaan yang sudah ada tidak digandakan');
-  assert.strictEqual(rows.length, 3 + 7 + 3 + 3 + 2, '7 entri v19 (1 sudah ada) + 3 v20 + 3 v21 + 2 v22');
+  assert.strictEqual(rows.length, 3 + 7 + 3 + 3 + 2 + 4, '7 entri v19 (1 sudah ada) + 3 v20 + 3 v21 + 2 v22 + 4 v25');
   e.ctx.ensureFaqSheet_();
-  assert.strictEqual(e.sheets.FAQ.data.length, 18, 'hanya sekali');
+  assert.strictEqual(e.sheets.FAQ.data.length, 22, 'hanya sekali');
 });
 
 test('v20 FAQ: instalasi yang sudah v19 hanya mendapat entri v20, lewat pemicu harian', function () {
@@ -989,7 +989,7 @@ test('v20 FAQ: instalasi yang sudah v19 hanya mendapat entri v20, lewat pemicu h
   const rep = e.ctx.jalankanPembersihanAkunHarian();
   assert.strictEqual(rep.faqBaru, true);
   const rows = e.sheets.FAQ.data;
-  assert.strictEqual(rows.length, 2 + 3 + 3 + 2, 'v20 + v21 + v22');
+  assert.strictEqual(rows.length, 2 + 3 + 3 + 2 + 4, 'v20 + v21 + v22 + v25');
   assert.ok(rows.some(function (r) { return r[0] === 'FAQ-V20-01' && /17\.00/.test(r[4]); }));
   assert.strictEqual(e.props.FAQ_V20, '1');
   assert.ok(!e.ctx.jalankanPembersihanAkunHarian().faqBaru, 'tidak diulang');
@@ -1003,7 +1003,7 @@ test('v21 FAQ: instalasi yang sudah v20 hanya mendapat 3 entri v21 (cara pasang,
   const rep = e.ctx.jalankanPembersihanAkunHarian();
   assert.strictEqual(rep.faqBaru, true);
   const rows = e.sheets.FAQ.data;
-  assert.strictEqual(rows.length, 2 + 3 + 2);
+  assert.strictEqual(rows.length, 2 + 3 + 2 + 4);
   assert.ok(rows.some(function (r) { return r[0] === 'FAQ-V21-01' && /cara-pasang\.html/.test(r[4]); }), 'tautan Cara pasang ada di FAQ');
   assert.ok(rows.some(function (r) { return r[0] === 'FAQ-V21-03' && /formulir aspirasi/.test(r[4]); }));
   assert.strictEqual(e.props.FAQ_V21, '1');
@@ -1022,7 +1022,7 @@ test('v23 FAQ: kalimat lama di sheet diganti sekali; jawaban yang diubah penguru
   const rows = e.sheets.FAQ.data;
   assert.ok(/dibantu push ke para Pengelola/.test(rows[1][4]) && !/laporkan juga/.test(rows[1][4]));
   assert.ok(/^Versi pengurus/.test(rows[2][4]) && /laporkan juga/.test(rows[2][4]), 'ubahan pengurus tidak disentuh');
-  assert.strictEqual(rows.length, 3);
+  assert.strictEqual(rows.length, 7);
   assert.ok(!e.ctx.jalankanPembersihanAkunHarian().faqBaru, 'tidak diulang');
 });
 
@@ -1117,7 +1117,7 @@ test('v24 pengaman: Admin tidak bisa menghapus akun Admin; akun kembar tidak bis
   assert.strictEqual(e.ctx.deleteWarga({ sessionToken: ta, username: 'Admin2' }).success, false);
   assert.ok(wargaRow(e, 'admin2'));
   assert.strictEqual(e.ctx.addAdmin({ sessionToken: ts, username: 'budi', pin: '730518' }).success, false);
-  assert.strictEqual(e.ctx.addAdmin({ sessionToken: ts, username: 'baru1', pin: '730518' }).success, true);
+  assert.strictEqual(e.ctx.addAdmin({ sessionToken: ts, username: 'baru1', pin: '730518', akses: { hak: ['warga'], kategori: [], tower: ['1', '2', '3'] } }).success, true);
   assert.strictEqual(e.ctx.deleteWarga({ sessionToken: ta, username: 'budi' }).success, true);
   assert.strictEqual(e.ctx.deleteWarga({ sessionToken: ts, username: 'admin2' }).success, true);
 });
@@ -1220,7 +1220,7 @@ test('v20 A12: pengingat agenda H-1 — penjaga pemicu, satu/banyak agenda, seri
   res = e.ctx.kirimPengingatAgendaHarian({ triggerUid: trig[0].getUniqueId() });
   assert.strictEqual(res.jumlah, 2, JSON.stringify(res));
   msgs = fcmSends(e).map(function (c) { return JSON.parse(c.params.payload).message; });
-  assert.strictEqual(msgs[0].notification.title, 'Besok ada 2 agenda Tower 2');
+  assert.strictEqual(msgs[0].notification.title, 'Besok ada 2 agenda');
   assert.ok(/Senam pagi \(06:30\), Rapat warga \(19:30\)/.test(msgs[0].notification.body), msgs[0].notification.body);
   // agenda nonaktif tidak diingatkan
   assert.strictEqual(e.ctx.getSheetData_('AuditLog').filter(function (r) { return r.Action === 'PENGINGAT_AGENDA'; }).length, 2);

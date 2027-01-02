@@ -1,5 +1,5 @@
 // ===================================================================
-// TERAS TOWER 2 - Backend Apps Script (v24 - GANTI PIN SENDIRI & PENGUATAN LOGIN; v22 - TAUTAN VERSI HP & PENEGASAN CAKUPAN TOWER 2; v21 - CARA PASANG & LANGSUNG LAPOR; v20 - AGENDA BERULANG & PENGINGAT H-1; v19 - PAPAN TINDAK LANJUT, DINDING APRESIASI, RETENSI DATA, PRIVASI)
+// TERAS WAP (dulu Teras Tower 2) - Backend Apps Script (v25 - TOWER 1-3, DUA SUPER ADMIN, HAK ADMIN PER BIDANG; v24 - GANTI PIN SENDIRI & PENGUATAN LOGIN; v22 - TAUTAN VERSI HP & PENEGASAN CAKUPAN TOWER 2; v21 - CARA PASANG & LANGSUNG LAPOR; v20 - AGENDA BERULANG & PENGINGAT H-1; v19 - PAPAN TINDAK LANJUT, DINDING APRESIASI, RETENSI DATA, PRIVASI)
 // ===================================================================
 
 // SUPER ADMIN CREDENTIALS
@@ -33,8 +33,22 @@ const SHEET_JELAJAH_JENIS = 'JelajahJenis';
 const SHEET_JELAJAH_ULASAN = 'JelajahUlasan';
 const SHEET_AGENDA = 'AgendaTower2';
 const SHEET_AGENDA_PROPOSALS = 'UsulanAgenda';
-const FLOOR_MIN_8O = 3;
-const FLOOR_MAX_8O = 24;
+// v25: lantai tiap tower. Data lama tanpa tower dianggap Tower 2 (aplikasi ini dulu khusus Tower 2).
+const TOWER_FLOORS = { '1': [3, 16], '2': [3, 24], '3': [3, 16] };
+const TOWER_LEGACY = '2';
+const TOWER_SHARED = 'Bersama';
+function normalizeTower_(value) {
+  const m = String(value == null ? '' : value).trim().match(/^(?:tower\s*)?([123])$/i);
+  return m ? m[1] : '';
+}
+function towerLabel_(tower) { return normalizeTower_(tower) ? 'Tower ' + normalizeTower_(tower) : (String(tower) === TOWER_SHARED ? 'Area bersama' : ''); }
+// Tower akun warga. Kosong hanya untuk akun yang profilnya belum dilengkapi.
+function wargaTower_(row) { return normalizeTower_(row.Tower) || (isProfileCompleteValue_(row.ProfileComplete) ? TOWER_LEGACY : ''); }
+function aspirasiTower_(row) {
+  const place = String(row.Lokasi_Tower || '').trim();
+  if (place === TOWER_SHARED) return TOWER_SHARED;
+  return normalizeTower_(place) || normalizeTower_(row.Tower) || TOWER_LEGACY;
+}
 const UNIT_SUFFIX_MIN_8O = 1;
 const UNIT_SUFFIX_MAX_8O = 45;
 const KATEGORI_KEPUASAN = ['Pengelola Gedung', 'Pengelola Parkir', 'Pengelola Food Court', 'Paguyuban'];
@@ -310,8 +324,10 @@ function createSessionUser_(user, remember) {
   user.sessionExpiresAt = session.expiresAt;
   user.sessionPersistent = session.persistent;
   // Public flags are kept for the frontend; the server-side role remains authoritative.
-  user.isAdmin = session.role === 'admin' || session.role === 'super_admin';
-  user.isSuperAdmin = session.role === 'super_admin';
+  const effective = session.role === 'resident' ? 'resident' : accountRole_(session.username);
+  user.isAdmin = effective !== 'resident';
+  user.isSuperAdmin = effective === 'super_admin';
+  user.akses = accessForClient_({ role: effective, akses: effective === 'admin' ? adminAccessOf_(session.username) : null, akunTeknis: session.role === 'super_admin' });
   return user;
 }
 
@@ -349,7 +365,99 @@ function loadPersistentSession_(token) {
   return session;
 }
 
-function requireSession_(token, roles) {
+// ===================================================================
+// v25 — PERAN DAN HAK AKSES
+// -------------------------------------------------------------------
+// • super_admin : Super Admin Pengurus. Semua kerja harian dan mengatur Admin.
+//                 Tercatat di sheet Admins dengan kolom Peran = "Super Admin".
+// • teknis      : Super Admin Teknis, yaitu akun di Script Properties. Hanya log galat,
+//                 penyimpanan, tampilan, masukan aplikasi, dan memulihkan Super Admin Pengurus.
+//                 SEBELUM ada Super Admin Pengurus, akun ini tetap berhak penuh (super_admin).
+// • admin       : sesuai kolom Hak, AksesKategori, dan AksesTower di sheet Admins.
+//                 Peran dan Hak sama-sama kosong = Admin lama yang belum diatur: hak penuh.
+// • resident    : warga.
+// Peran dihitung ulang di setiap permintaan, jadi perubahan langsung berlaku tanpa masuk ulang.
+// ===================================================================
+const SEMUA_PERAN = ['resident', 'admin', 'super_admin', 'teknis'];
+const ADMIN_PERMISSIONS = {
+  aspirasi: 'Aspirasi', warga: 'Data Warga', informasi: 'Informasi', kontak: 'Kontak', konten: 'Konten', kepuasan: 'Kepuasan'
+};
+const PERAN_SUPER = 'Super Admin';
+const ADMIN_ACCESS_COLUMNS = ['Peran', 'Hak', 'AksesKategori', 'AksesTower'];
+
+function readAdminAccess_(row) {
+  const split = function (value, separator) { return String(value == null ? '' : value).split(separator).map(function (v) { return v.trim(); }).filter(Boolean); };
+  const peran = String(row.Peran || '').trim();
+  const hakText = String(row.Hak || '').trim();
+  const hak = split(hakText, ',').filter(function (key) { return Object.prototype.hasOwnProperty.call(ADMIN_PERMISSIONS, key); });
+  const towerText = String(row.AksesTower == null ? '' : row.AksesTower).trim();
+  const kategori = split(row.AksesKategori, '|');
+  return {
+    super: peran === PERAN_SUPER,
+    hak: !peran && !hakText ? null : hak,               // null = semua bidang (Admin lama)
+    kategori: kategori.length ? kategori : null,        // null = semua kategori
+    tower: towerText ? split(towerText, ',').map(normalizeTower_).filter(Boolean) : null // null = semua tower
+  };
+}
+function getAdminAccessMapCached_() {
+  return getCachedJson_('admins', function () {
+    const map = {};
+    if (!getSheet_(SHEET_ADMINS)) return map;
+    getSheetData_(SHEET_ADMINS).forEach(function (row) {
+      const name = String(row.Username || '').trim().toLowerCase();
+      if (name && !map[name]) map[name] = readAdminAccess_(row);
+    });
+    return map;
+  });
+}
+function adminAccessOf_(username) {
+  const map = getAdminAccessMapCached_();
+  const name = String(username || '').trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(map, name) ? map[name] : null;
+}
+function pengurusSuperNames_() {
+  const map = getAdminAccessMapCached_();
+  return Object.keys(map).filter(function (name) { return map[name].super && !isSuperAdmin_(name); });
+}
+// Peran akun pengurus saat ini, di luar sesi (mis. untuk penerima notifikasi).
+function accountRole_(username) {
+  if (isSuperAdmin_(String(username || ''))) return pengurusSuperNames_().length ? 'teknis' : 'super_admin';
+  const access = adminAccessOf_(username);
+  return access ? (access.super ? 'super_admin' : 'admin') : 'resident';
+}
+function accessAllows_(role, access, permission) {
+  if (role === 'super_admin') return true;
+  return role === 'admin' && !!access && (access.hak === null || access.hak.indexOf(permission) >= 0);
+}
+function accessCoversTower_(role, access, tower) {
+  if (role === 'super_admin' || !access || access.tower === null || !tower || tower === TOWER_SHARED) return true;
+  return access.tower.indexOf(tower) >= 0;
+}
+function accessCoversAspirasi_(role, access, tower, kategori) {
+  if (!accessAllows_(role, access, 'aspirasi') || !accessCoversTower_(role, access, tower)) return false;
+  return role === 'super_admin' || access.kategori === null || access.kategori.indexOf(String(kategori || '')) >= 0;
+}
+function can_(session, permission) { return accessAllows_(session.role, session.akses, permission); }
+function aspirasiInScope_(session, row) { return accessCoversAspirasi_(session.role, session.akses, aspirasiTower_(row), row.Kategori); }
+function wargaInScope_(session, row) { return can_(session, 'warga') && accessCoversTower_(session.role, session.akses, wargaTower_(row)); }
+function findWargaRow_(username) {
+  const name = String(username || '').trim().toLowerCase();
+  return getSheetData_(SHEET_WARGA).find(function (row) { return String(row.Username || '').trim().toLowerCase() === name; }) || null;
+}
+// Ringkasan hak untuk tampilan. Server tetap memeriksa sendiri di setiap permintaan.
+function accessForClient_(session) {
+  const limited = session.role === 'admin' ? session.akses : null;
+  return {
+    role: session.role,
+    hak: session.role === 'super_admin' ? Object.keys(ADMIN_PERMISSIONS) : Object.keys(ADMIN_PERMISSIONS).filter(function (key) { return can_(session, key); }),
+    kategori: limited ? limited.kategori : null,
+    tower: limited ? limited.tower : null,
+    akunTeknis: session.akunTeknis === true
+  };
+}
+
+// permission: kunci ADMIN_PERMISSIONS yang wajib dimiliki bila pemanggilnya Admin.
+function requireSession_(token, roles, permission) {
   if (!token) throw new Error('Sesi tidak ditemukan. Silakan login kembali.');
   const raw = CacheService.getScriptCache().get('session:' + String(token));
   let session = raw ? JSON.parse(raw) : loadPersistentSession_(token);
@@ -357,8 +465,20 @@ function requireSession_(token, roles) {
   if (!session) throw new Error('Sesi kedaluwarsa. Silakan login kembali.');
   if (session.schemaVersion !== sessionSchemaFor_(session.role)) throw new Error('Sesi lama tidak lagi berlaku. Silakan login kembali.');
   if (Number(session.authVersion || 0) !== getSessionVersion_(session.username)) throw new Error('Sesi telah dicabut. Silakan login kembali.');
-  if (session.role === 'admin' && !isAdminUsername_(session.username)) throw new Error('Hak Admin sudah dicabut. Silakan login kembali.');
-  if (roles && roles.indexOf(session.role) < 0) throw new Error('Anda tidak memiliki akses.');
+  const baseRole = session.role;
+  session = Object.assign({}, session, { baseRole: baseRole, akunTeknis: baseRole === 'super_admin', akses: null });
+  if (baseRole === 'super_admin') {
+    if (!isSuperAdmin_(session.username)) throw new Error('Hak Admin sudah dicabut. Silakan login kembali.');
+    session.role = accountRole_(session.username);
+  } else if (baseRole === 'admin') {
+    session.akses = adminAccessOf_(session.username);
+    if (!session.akses) throw new Error('Hak Admin sudah dicabut. Silakan login kembali.');
+    if (session.akses.super) session.role = 'super_admin';
+  }
+  // Daftar peran "teknis" juga menerima akun teknis yang masih berhak penuh.
+  const allowed = !roles || roles.indexOf(session.role) >= 0 || (session.akunTeknis && roles.indexOf('teknis') >= 0);
+  if (!allowed) throw new Error('Anda tidak memiliki akses.');
+  if (permission && session.role === 'admin' && !can_(session, permission)) throw new Error('Bagian ini di luar bidang yang diberikan kepada Anda.');
   return session;
 }
 
@@ -377,8 +497,8 @@ function logoutSession(token) {
 
 function validateSession(token) {
   try {
-    const session = requireSession_(token, ['resident', 'admin', 'super_admin']);
-    return { valid: true, username: session.username, role: session.role };
+    const session = requireSession_(token, SEMUA_PERAN);
+    return { valid: true, username: session.username, role: session.role, akses: accessForClient_(session) };
   } catch (err) {
     return { valid: false };
   }
@@ -416,9 +536,10 @@ function sheetTextKeep_(value) {
   return typeof value === 'string' ? sheetText_(value) : value;
 }
 
-function floorOptions8O_() {
+function floorOptions8O_(tower) {
+  const range = TOWER_FLOORS[normalizeTower_(tower) || TOWER_LEGACY];
   const values = [];
-  for (let i = FLOOR_MIN_8O; i <= FLOOR_MAX_8O; i++) values.push(('0' + i).slice(-2));
+  for (let i = range[0]; i <= range[1]; i++) values.push(('0' + i).slice(-2));
   return values;
 }
 function unitSuffixOptions8O_() {
@@ -426,7 +547,10 @@ function unitSuffixOptions8O_() {
   for (let i = UNIT_SUFFIX_MIN_8O; i <= UNIT_SUFFIX_MAX_8O; i++) values.push(('0' + i).slice(-2));
   return values;
 }
-function normalizeFloorUnit8O_(floorValue, unitValue, statusWisma) {
+function normalizeFloorUnit8O_(floorValue, unitValue, statusWisma, towerValue) {
+  const tower = normalizeTower_(towerValue) || TOWER_LEGACY;
+  const floorMin = TOWER_FLOORS[tower][0], floorMax = TOWER_FLOORS[tower][1];
+  const floorError = 'Lantai Tower ' + tower + ' harus 03–' + floorMax + '.';
   const rawFloor = String(floorValue == null ? '' : floorValue).trim();
   const rawUnit = String(unitValue == null ? '' : unitValue).trim();
   if (!rawFloor && !rawUnit) {
@@ -435,8 +559,8 @@ function normalizeFloorUnit8O_(floorValue, unitValue, statusWisma) {
   }
   let floor = rawFloor.replace(/^0+/, '') ? parseInt(rawFloor, 10) : 0;
   let floorText = '';
-  if (floor >= FLOOR_MIN_8O && floor <= FLOOR_MAX_8O && /^\d{1,2}$/.test(rawFloor)) floorText = ('0' + floor).slice(-2);
-  if (rawFloor && !floorText) return { ok: false, reason: 'Lantai harus 03–24.' };
+  if (floor >= floorMin && floor <= floorMax && /^\d{1,2}$/.test(rawFloor)) floorText = ('0' + floor).slice(-2);
+  if (rawFloor && !floorText) return { ok: false, reason: floorError };
   const unitDigits = rawUnit.replace(/[-/\s]/g, '');
   if (!/^\d{1,4}$/.test(unitDigits)) return { ok: false, reason: 'Format unit bukan angka 1–4 digit.' };
   let suffixText = '';
@@ -462,28 +586,22 @@ function normalizeFloorUnit8O_(floorValue, unitValue, statusWisma) {
     suffixText = ('0' + suffix).slice(-2);
   }
   const floorNumber = parseInt(floorText, 10);
-  if (floorNumber < FLOOR_MIN_8O || floorNumber > FLOOR_MAX_8O) return { ok: false, reason: 'Lantai harus 03–24.' };
+  if (floorNumber < floorMin || floorNumber > floorMax) return { ok: false, reason: floorError };
   return { ok: true, floor: floorText, suffix: suffixText, unit: floorText + suffixText, inferred: inferred || rawUnit.length !== 4 || rawUnit !== floorText + suffixText };
 }
-function validateFloorUnit8O_(statusWisma, floorValue, unitValue) {
+function validateFloorUnit8O_(statusWisma, floorValue, unitValue, tower) {
   const floor = String(floorValue == null ? '' : floorValue).trim();
   const unit = String(unitValue == null ? '' : unitValue).trim();
   if (statusWisma !== 'Penghuni BAST' && (floor || unit)) throw new Error('Lantai dan unit hanya diisi untuk Penghuni BAST.');
-  const normalized = normalizeFloorUnit8O_(floor, unit, statusWisma);
+  const normalized = normalizeFloorUnit8O_(floor, unit, statusWisma, tower);
   if (!normalized.ok) throw new Error(normalized.reason);
   return normalized;
 }
 function getFloorUnitAnomaly8O_(row) {
   if (!String(row.Status_Wisma || '').trim()) return { normalized: { ok: false }, reason: 'Status di Wisma kosong.' };
-  const normalized = normalizeFloorUnit8O_(row.Lantai, row.Unit, row.Status_Wisma);
+  const normalized = normalizeFloorUnit8O_(row.Lantai, row.Unit, row.Status_Wisma, row.Tower);
   if (!normalized.ok) return { normalized: normalized, reason: normalized.reason };
   return { normalized: normalized, reason: '' };
-}
-function getWargaFloorUnitAnomalies_() {
-  return getSheetData_(SHEET_WARGA).map(function (row) {
-    const anomaly = getFloorUnitAnomaly8O_(row);
-    return anomaly.reason ? { username: String(row.Username || ''), nama: String(row.Nama || ''), reason: anomaly.reason } : null;
-  }).filter(Boolean);
 }
 
 function validateImageSignature_(fileObj) {
@@ -543,7 +661,7 @@ function writeAuditLog_(action, actor, target, detail) {
 }
 
 function getManagementLog(sessionToken, category) {
-  const session = requireSession_(sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(sessionToken, ['admin', 'super_admin', 'teknis']);
   if (session.role === 'admin' && !isAdminUsername_(session.username)) return { authorized: false, data: [] };
   const categories = {
     warga: ['UPDATE_WARGA', 'DELETE_WARGA', 'ACTIVATE_ADMIN', 'DEACTIVATE_ADMIN'],
@@ -553,7 +671,7 @@ function getManagementLog(sessionToken, category) {
     agenda: ['SUBMIT_AGENDA_PROPOSAL', 'APPROVE_AGENDA_PROPOSAL', 'REJECT_AGENDA_PROPOSAL', 'CREATE_TOWER_AGENDA', 'UPDATE_TOWER_AGENDA', 'ARCHIVE_TOWER_AGENDA', 'RESTORE_TOWER_AGENDA'],
     nomorPenting: ['UPDATE_NOMOR_PENTING'],
     nomorDarurat: ['UPDATE_NOMOR_DARURAT'],
-    admin: ['ADD_ADMIN', 'REMOVE_ADMIN', 'UPDATE_ADMIN_PROFILE', 'UPDATE_SUPER_ADMIN_PROFILE'],
+    admin: ['ADD_ADMIN', 'REMOVE_ADMIN', 'UPDATE_ADMIN_ACCESS', 'UPDATE_ADMIN_PROFILE', 'UPDATE_SUPER_ADMIN_PROFILE'],
     aplikasi: ['UPDATE_THEME', 'UPDATE_BANNERS', 'UPDATE_APP_FEEDBACK', 'KIRIM_PENGUMUMAN', 'RILIS_APK'],
     faq: ['ADD_FAQ', 'UPDATE_FAQ', 'DELETE_FAQ', 'MOVE_FAQ'],
     // v18: kategori yang sebelumnya tidak tampil di tab mana pun.
@@ -566,7 +684,10 @@ function getManagementLog(sessionToken, category) {
   };
   // Kategori yang hanya untuk Super Admin (berisi aktivitas pihak lain/sistem).
   const superOnly = { admin: true, aplikasi: true, akun: true, logSystem: true };
-  if (session.role !== 'super_admin' && superOnly[category]) return { authorized: false, data: [] };
+  // Akun teknis hanya melihat catatan sistem dan perubahan Super Admin, bukan kegiatan pengelolaan warga.
+  const teknisOnly = { logSystem: true, aplikasi: true };
+  if (session.role === 'teknis' && !teknisOnly[category]) return { authorized: false, data: [] };
+  if (session.role === 'admin' && superOnly[category]) return { authorized: false, data: [] };
   const allowed = categories[category] || Object.keys(categories).reduce(function (all, key) { return all.concat(categories[key]); }, []);
   const sheet = getSheet_(AUDIT_SHEET);
   if (!sheet || sheet.getLastRow() < 2) return { authorized: true, data: [] };
@@ -582,7 +703,7 @@ function getManagementLog(sessionToken, category) {
     const row = values[i];
     const action = String(row[col.Action] || '');
     if (allowed.indexOf(action) < 0) continue;
-    if (session.role !== 'super_admin' && String(row[col.Actor] || '').toLowerCase() !== me) continue;
+    if (session.role === 'admin' && String(row[col.Actor] || '').toLowerCase() !== me) continue;
     rows.push({ timestamp: formatTanggal_(row[col.Timestamp]), action: action, actor: row[col.Actor] || '', target: row[col.Target] || '', detail: row[col.Detail] || '' });
   }
   return { authorized: true, data: rows };
@@ -616,7 +737,7 @@ function pruneErrorLog_(sheet) {
   }
 }
 function getErrorLogSummary(sessionToken, periodDays) {
-  const session = requireSession_(sessionToken, ['super_admin']);
+  const session = requireSession_(sessionToken, ['teknis']);
   const sheet = getSheet_('ErrorLog');
   if (!sheet) return { total: 0, last24: 0, last7: 0, last30: 0, unread: 0, rows: [], retentionDays: ERROR_LOG_RETENTION_DAYS };
   pruneErrorLog_(sheet);
@@ -638,7 +759,7 @@ function getErrorLogSummary(sessionToken, periodDays) {
   };
 }
 function markErrorLogSeen(sessionToken) {
-  const session = requireSession_(sessionToken, ['super_admin']);
+  const session = requireSession_(sessionToken, ['teknis']);
   setNotificationLastSeen_(session.username, 'errorLog');
   return { success: true };
 }
@@ -665,7 +786,7 @@ function getSpreadsheetCapacity_() {
 }
 // Halaman Kelola Aplikasi > Penyimpanan Data (Super Admin).
 function getStorageInfo(sessionToken) {
-  requireSession_(sessionToken, ['super_admin']);
+  requireSession_(sessionToken, ['teknis']);
   const cap = getSpreadsheetCapacity_();
   try { CacheService.getScriptCache().put('sheet-capacity-v1', JSON.stringify(cap), 21600); } catch (ignore) {}
   cap.checkedAt = formatTanggal_(new Date());
@@ -689,9 +810,9 @@ function checkSpreadsheetCapacity_() {
   if (cap.level !== lastLevel) {
     props.setProperty('CAPACITY_ALERT_LEVEL', cap.level);
     if (cap.level !== 'ok' && (lastLevel === 'ok' || cap.level === 'kritis')) {
-      queuePush_({ admins: true }, {
+      queuePush_({ admins: true, teknis: true }, {
         title: cap.level === 'kritis' ? 'Penyimpanan data hampir penuh' : 'Penyimpanan data mulai penuh',
-        body: 'Spreadsheet Teras Tower 2 sudah terpakai ' + cap.percent + '%. Buka Notifikasi untuk rinciannya.',
+        body: 'Spreadsheet Teras WAP sudah terpakai ' + cap.percent + '%. Buka Notifikasi untuk rinciannya.',
         page: 'notifikasi'
       });
     }
@@ -700,7 +821,7 @@ function checkSpreadsheetCapacity_() {
 }
 
 function getDatabaseHealth(sessionToken) {
-  requireSession_(sessionToken, ['super_admin']);
+  requireSession_(sessionToken, ['teknis']);
   const expected = [
     { name: SHEET_DATA, required: ['ID', 'Timestamp', 'Username', 'Detail_Aspirasi', 'StatusAspirasi', 'DibacaAdmin', 'StatusUpdatedAt', 'StatusUpdatedBy', 'CatatanPenolakan', 'Prioritas', 'Catatan_Tindak_Lanjut', 'Tanggal_Tindak_Lanjut', 'Foto_Tindak_Lanjut', 'Lokasi_Masalah', 'Lokasi_Masalah_Detail'], anyRequired: [['Admin_Penangan', 'Admin_Tindak_Lanjut']] },
     { name: SHEET_WARGA, required: ['Username', 'PIN', 'Nama'] },
@@ -708,7 +829,7 @@ function getDatabaseHealth(sessionToken) {
     { name: SHEET_REFDATA, required: [] },
     { name: SHEET_APPINFO, required: [] },
     { name: SHEET_SYSTEMCONFIG, required: [] },
-    { name: SHEET_KEPUASAN, required: ['Timestamp'] },
+    { name: SHEET_KEPUASAN, required: [], anyRequired: [['TimeStamp', 'Timestamp']] },
     { name: SHEET_APPFEEDBACK, required: ['Timestamp', 'Username', 'Kategori', 'Masukan', 'Status', 'Dibaca'] }
   ];
   const checks = expected.map(function (item) {
@@ -749,7 +870,7 @@ function doGet(e) {
   template.appVersion = getAppVersion_();
 
   return template.evaluate()
-    .setTitle('Teras Tower 2')
+    .setTitle('Teras WAP')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
@@ -787,7 +908,7 @@ const TT2_API_NAMES = [
   'getPendingWork', 'getNotificationSummary', 'markNotificationSeen', 'markAllNotificationsSeen',
   'getResidentNotificationSummary', 'getMyAppFeedback', 'markResidentNotificationSeen', 'getRefData', 'submitAspirasi',
   'getRiwayatSaya', 'getFollowupPhoto', 'getSemuaAspirasi', 'updateTindakLanjut', 'getNomorPenting', 'getNomorDarurat',
-  'saveNomorPenting', 'saveNomorDarurat', 'getAllAdmins', 'addAdmin', 'removeAdmin', 'updateSystemConfig', 'saveBanners',
+  'saveNomorPenting', 'saveNomorDarurat', 'getAllAdmins', 'addAdmin', 'saveAdminAccess', 'removeAdmin', 'updateSystemConfig', 'saveBanners',
   'submitAppFeedback', 'getAppFeedback', 'markAppFeedbackSeen', 'updateAppFeedback', 'getRekapKepuasan',
   'getMyKepuasanThisWeek', 'submitKepuasan', 'getAllKepuasanAdmin', 'getKontakData', 'getAppClock', 'getAgendaCalendar',
   'saveAgenda', 'setAgendaActive', 'submitAgendaProposal', 'getAgendaManagementData', 'reviewAgendaProposal',
@@ -908,7 +1029,7 @@ function registerUser(payload) {
     if (isWeakPin_(pin)) return { success: false, message: WEAK_PIN_MESSAGE };
 
     if (!isRegistrationOpen_()) {
-      return { success: false, message: 'Pendaftaran akun baru sedang ditutup. Silakan hubungi pengurus Tower 2.' };
+      return { success: false, message: 'Pendaftaran akun baru sedang ditutup. Silakan hubungi pengurus.' };
     }
     const pinHash = makePinHash_(pin);
     return withScriptLock_(function () {
@@ -1062,6 +1183,7 @@ function loginWithPin(payload) {
         pinLemah: pinLemah,
         isSuperAdmin_: false,
         statusWisma: user.Status_Wisma || '',
+        tower: wargaTower_(user),
         lantai: user.Lantai || '',
         unit: user.Unit || '',
         nomorWhatsApp: user.Nomor_WhatsApp || '',
@@ -1089,7 +1211,7 @@ function updateProfile(payload) {
 }
 
 function updateProfileUnlocked_(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
   payload.username = session.username;
   payload.adminUsername = session.username;
   try {
@@ -1102,7 +1224,7 @@ function updateProfileUnlocked_(payload) {
     // Persist the editable display name for regular admins; Super Admin identity
     // remains controlled by Script Properties and is not written to a sheet.
     if (session.role !== 'resident') {
-      if (session.role === 'admin') {
+      if (session.baseRole === 'admin') {
         const adminSheet = getSheet_(SHEET_ADMINS);
         const adminValues = adminSheet.getDataRange().getValues();
         const adminHeaders = adminValues[0];
@@ -1128,9 +1250,11 @@ function updateProfileUnlocked_(payload) {
     if (refStatuses.length && refStatuses.indexOf(statusWisma) < 0) throw new Error('Status di Wisma tidak tersedia pada RefData.');
     const lantai = String(payload.lantai || '').trim();
     const unit = String(payload.unit || '').trim();
-    const normalizedFloorUnit = validateFloorUnit8O_(statusWisma, lantai, unit);
+    const towerInput = String(payload.tower == null ? '' : payload.tower).trim();
+    if (towerInput && !normalizeTower_(towerInput)) throw new Error('Pilih Tower 1, 2, atau 3.');
 
     const sheet = getSheet_(SHEET_WARGA);
+    const towerCol = ensureSheetColumn_(sheet, 'Tower');
     const values = sheet.getDataRange().getValues();
     const headers = values[0];
     const usernameCol = headers.indexOf('Username');
@@ -1143,7 +1267,11 @@ function updateProfileUnlocked_(payload) {
 
     for (let i = 1; i < values.length; i++) {
       if (String(values[i][usernameCol]).toLowerCase() === session.username.toLowerCase()) {
+        // Aplikasi versi lama belum mengirim tower: pakai yang tersimpan, atau Tower 2.
+        const tower = normalizeTower_(towerInput) || normalizeTower_(values[i][towerCol - 1]) || TOWER_LEGACY;
+        const normalizedFloorUnit = validateFloorUnit8O_(statusWisma, lantai, unit, tower);
         assertRowOwner_(sheet, i + 1, usernameCol, session.username);
+        sheet.getRange(i + 1, towerCol).setValue('Tower ' + tower);
         sheet.getRange(i + 1, namaCol + 1).setValue(sheetText_(nama));
         sheet.getRange(i + 1, statusCol + 1).setValue(sheetText_(statusWisma));
         sheet.getRange(i + 1, lantaiCol + 1).setValue(normalizedFloorUnit.floor);
@@ -1161,20 +1289,24 @@ function updateProfileUnlocked_(payload) {
 
 function getProfile(username, sessionToken) {
   try {
-    const session = requireSession_(sessionToken, ['resident', 'admin', 'super_admin']);
-    username = session.role === 'resident' ? session.username : String(username || '').trim();
+    const session = requireSession_(sessionToken, SEMUA_PERAN);
+    username = session.role === 'resident' ? session.username : (String(username || '').trim() || session.username);
     if (!username) return { success: false, message: 'Username warga tidak valid.' };
     const wargaData = getSheetData_(SHEET_WARGA);
     const user = wargaData.find(function(row) {
       return String(row.Username || '').toLowerCase() === username.toLowerCase();
     });
     if (!user) return { success: false, message: 'User tidak ditemukan.' };
+    if (username.toLowerCase() !== String(session.username).toLowerCase() && !wargaInScope_(session, user)) {
+      return { success: false, message: 'Data warga ini di luar bidang atau tower Anda.' };
+    }
     return {
       success: true,
       profile: {
         username: user.Username,
         name: user.Nama || '',
         statusWisma: user.Status_Wisma || '',
+        tower: wargaTower_(user),
         lantai: user.Lantai || '',
         unit: user.Unit || '',
         nomorWhatsApp: user.Nomor_WhatsApp || ''
@@ -1201,7 +1333,7 @@ function getWargaAttentionReasons_(row, pendingPinReset, accountOnlyAdmin, floor
 }
 
 function getAllWarga(requesterUsername, sessionToken) {
-  const requester = requireSession_(sessionToken, ['admin', 'super_admin']);
+  const requester = requireSession_(sessionToken, ['admin', 'super_admin'], 'warga');
   requesterUsername = requester.username;
   if (requester.role === 'admin' && !isAdminUsername_(requesterUsername)) return { authorized: false, data: [] };
   const wargaSheet = getSheet_(SHEET_WARGA);
@@ -1215,7 +1347,7 @@ function getAllWarga(requesterUsername, sessionToken) {
     if (String(row.Status || '') === 'Menunggu') pendingResetNames[String(row.Username || '').toLowerCase()] = true;
   });
   // Never send PIN values to the browser, even to an authorized admin UI.
-  const safeData = data.filter(function (row) { return !isSuperAdmin_(String(row.Username || '')); }).map(function (row) {
+  const safeData = data.filter(function (row) { return !isSuperAdmin_(String(row.Username || '')) && wargaInScope_(requester, row); }).map(function (row) {
     const floorUnitCheck = getFloorUnitAnomaly8O_(row);
     const pendingPinReset = !!pendingResetNames[String(row.Username || '').toLowerCase()];
     const attentionReasons = getWargaAttentionReasons_(row, pendingPinReset, false, floorUnitCheck);
@@ -1223,6 +1355,7 @@ function getAllWarga(requesterUsername, sessionToken) {
       Username: row.Username || '',
       Nama: row.Nama || '',
       Status_Wisma: row.Status_Wisma || '',
+      Tower: wargaTower_(row),
       Lantai: row.Lantai || '',
       Unit: row.Unit || '',
       Nomor_WhatsApp: row.Nomor_WhatsApp || '',
@@ -1239,13 +1372,13 @@ function getAllWarga(requesterUsername, sessionToken) {
     };
   });
   const residentNames = {};
-  safeData.forEach(function (row) { residentNames[String(row.Username || '').toLowerCase()] = true; });
-  adminData.forEach(function (row) {
+  data.forEach(function (row) { residentNames[String(row.Username || '').toLowerCase()] = true; });
+  if (requester.role === 'super_admin') adminData.forEach(function (row) {
     const username = String(row.Username || '').trim();
     if (!username || isSuperAdmin_(username) || residentNames[username.toLowerCase()]) return;
     const pendingPinReset = !!pendingResetNames[username.toLowerCase()];
     const attentionReasons = getWargaAttentionReasons_({}, pendingPinReset, true);
-    safeData.push({ Username: username, Nama: row.Keterangan || '', Status_Wisma: '', Lantai: '', Unit: '', Nomor_WhatsApp: '', Role: 'admin', ProfileComplete: '', IsAdmin: true, IsSuperAdmin: false, AccountOnlyAdmin: true, PendingPinReset: pendingPinReset, DataAnomaly: false, DataAnomalyReason: '', NeedsAttention: attentionReasons.length > 0, AttentionReasons: attentionReasons });
+    safeData.push({ Username: username, Nama: row.Keterangan || '', Status_Wisma: '', Tower: '', Lantai: '', Unit: '', Nomor_WhatsApp: '', Role: 'admin', ProfileComplete: '', IsAdmin: true, IsSuperAdmin: false, AccountOnlyAdmin: true, PendingPinReset: pendingPinReset, DataAnomaly: false, DataAnomalyReason: '', NeedsAttention: attentionReasons.length > 0, AttentionReasons: attentionReasons });
   });
   return { authorized: true, data: safeData };
 }
@@ -1408,8 +1541,8 @@ function jelajahPublicLabeler_() {
   const admins = getAdminUsernameSet_();
   return function (username) {
     const u = String(username || '').trim().toLowerCase();
-    if (u && admins[u]) return 'Pengurus Tower 2';
-    return status[u] || 'Warga Tower 2';
+    if (u && admins[u]) return 'Pengurus';
+    return status[u] || 'Warga WAP';
   };
 }
 
@@ -1458,7 +1591,7 @@ function buildJelajahRecommendationPublic_(row, summary, labelOf) {
   };
 }
 function getJelajahSekitar(sessionToken) {
-  const session = requireSession_(sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(sessionToken, SEMUA_PERAN);
   withScriptLock_(function () { getJelajahCategorySheet_(); getJelajahTypeSheet_(); getJelajahRecommendationSheet_(); getJelajahReviewSheet_(); });
   const catalog = getJelajahCatalog_();
   const reviews = getSheetData_(SHEET_JELAJAH_ULASAN);
@@ -1553,7 +1686,7 @@ function jelajahDuplicateResponse_(dup) {
 }
 
 function submitJelajahRecommendation(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
   payload = payload || {};
   let input;
   try { input = readJelajahRecommendationInput_(payload); } catch (err) { return { success: false, message: err.message }; }
@@ -1578,7 +1711,7 @@ function submitJelajahRecommendation(payload) {
   }
 }
 function submitJelajahReview(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
   payload = payload || {};
   const recommendationId = String(payload.recommendationId || '').trim();
   const rating = Number(payload.rating);
@@ -1618,7 +1751,7 @@ function submitJelajahReview(payload) {
   } catch (err) { writeApplicationError_('submitJelajahReview', err, session.username); return { success: false, message: 'Rating belum tersimpan. Coba lagi.' }; }
 }
 function getJelajahReviews(recommendationId, sessionToken) {
-  const session = requireSession_(sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(sessionToken, SEMUA_PERAN);
   const id = String(recommendationId || '').trim();
   const rec = getJelajahRecommendationRows_().find(function (row) { return String(row.ID || '') === id; });
   if (!rec || String(rec.StatusRekomendasi || 'Aktif') === 'Dihapus') return { success: false, message: 'Rekomendasi tidak ditemukan atau sedang diarsipkan.' };
@@ -1633,7 +1766,7 @@ function getJelajahReviews(recommendationId, sessionToken) {
   return { success: true, recommendation: buildJelajahRecommendationPublic_(rec, (function () { const obj = {}; obj[id] = summary; return obj; })(), labelOf), ratingAverage: summary.average || 0, ratingCount: summary.total || 0, ownReview: own ? { rating: Number(own.Rating) || 0, comment: String(own.Komentar || ''), commentHidden: String(own.StatusKomentar || '') === 'Disembunyikan' } : null, comments: comments };
 }
 function requireJelajahAdmin_(token) {
-  const session = requireSession_(token, ['admin', 'super_admin']);
+  const session = requireSession_(token, ['admin', 'super_admin'], 'konten');
   if (!isAdminUsername_(session.username)) throw new Error('Anda tidak memiliki akses Admin.');
   return session;
 }
@@ -1943,47 +2076,108 @@ function setJelajahCommentVisibility(payload) {
   } catch (err) { return { success: false, message: 'Status komentar belum diperbarui.' }; }
 }
 
+// Membaca centangan hak dari layar Kelola Admin. Melempar galat bila tidak lengkap, sehingga
+// tidak pernah ada Admin baru yang mendapat hak penuh karena kelalaian.
+function parseAccessInput_(input) {
+  if (!input || typeof input !== 'object') throw new Error('Pilih dulu hak aksesnya. Jika pilihan hak tidak tampil, perbarui aplikasi Anda.');
+  if (input.super === true) return { Peran: PERAN_SUPER, Hak: '', AksesKategori: '', AksesTower: '' };
+  const list = function (value) { return Array.isArray(value) ? value.map(function (v) { return String(v).trim(); }).filter(Boolean) : []; };
+  const hak = Object.keys(ADMIN_PERMISSIONS).filter(function (key) { return list(input.hak).indexOf(key) >= 0; });
+  if (!hak.length || hak.length !== list(input.hak).length) throw new Error('Pilih minimal satu bidang untuk Admin ini.');
+  const withAspirasi = hak.indexOf('aspirasi') >= 0;
+  const known = withAspirasi ? (getRefData().Kategori || []).map(String) : [];
+  const kategori = withAspirasi ? list(input.kategori) : [];
+  if (known.length && !kategori.length) throw new Error('Pilih minimal satu kategori aspirasi.');
+  if (kategori.some(function (name) { return known.indexOf(name) < 0 || name.indexOf('|') >= 0; })) throw new Error('Ada kategori aspirasi yang tidak dikenal. Muat ulang halaman.');
+  const scoped = withAspirasi || hak.indexOf('warga') >= 0;
+  const tower = scoped ? list(input.tower).map(normalizeTower_) : [];
+  if (scoped && !tower.length) throw new Error('Pilih minimal satu tower.');
+  if (tower.indexOf('') >= 0) throw new Error('Pilihan tower tidak valid.');
+  return {
+    Peran: 'Admin', Hak: hak.join(', '), AksesKategori: kategori.length === known.length ? '' : kategori.join(' | '),
+    AksesTower: tower.length === Object.keys(TOWER_FLOORS).length ? '' : tower.map(function (t) { return 'Tower ' + t; }).join(', ')
+  };
+}
+function accessSummary_(values) {
+  if (values.Peran === PERAN_SUPER) return PERAN_SUPER;
+  return values.Hak + ' · ' + (values.AksesTower || 'semua tower') + (values.Hak.indexOf('aspirasi') >= 0 ? ' · ' + (values.AksesKategori || 'semua kategori') : '');
+}
+// Kabari Super Admin lain saat ada Super Admin baru atau dicabut, agar perubahan diam-diam ketahuan.
+function notifySuperChange_(actor, title, body) {
+  const names = pengurusSuperNames_().concat([String(getSuperAdminConfig_().username || '')]).filter(function (name) { return name && name.toLowerCase() !== String(actor).toLowerCase(); });
+  if (names.length) queuePush_({ usernames: names }, { title: title, body: body, page: 'notifikasi' });
+}
+function findAdminRow_(sheet, username) {
+  const values = sheet.getDataRange().getValues();
+  const col = (values[0] || []).map(String).indexOf('Username');
+  for (let i = 1; i < values.length; i++) if (String(values[i][col] || '').trim().toLowerCase() === String(username).trim().toLowerCase()) return i + 1;
+  return -1;
+}
+function appendAdminRow_(username, pinHash, keterangan, access) {
+  const sheet = getSheet_(SHEET_ADMINS);
+  if (!sheet) throw new Error('Sheet Admins belum tersedia.');
+  ADMIN_ACCESS_COLUMNS.forEach(function (header) { ensureSheetColumn_(sheet, header); });
+  const record = Object.assign({ Username: sheetText_(username), PIN: pinHash, Keterangan: sheetText_(keterangan) }, access, { AksesKategori: sheetText_(access.AksesKategori) });
+  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(String);
+  sheet.appendRow(headers.map(function (header) { return Object.prototype.hasOwnProperty.call(record, header) ? record[header] : ''; }));
+}
+
+// Mengubah hak Admin yang sudah ada. Berlaku langsung tanpa masuk ulang.
+function saveAdminAccess(payload) {
+  const session = requireSession_(payload && payload.sessionToken, ['super_admin', 'teknis']);
+  const username = String(payload.username || '').trim();
+  try {
+    const access = parseAccessInput_(payload.akses);
+    if (session.role === 'teknis' && access.Peran !== PERAN_SUPER) return { success: false, message: 'Akun teknis hanya bisa mengangkat Super Admin Pengurus.' };
+    if (username.toLowerCase() === String(session.username).toLowerCase()) return { success: false, message: 'Hak akun Anda sendiri hanya bisa diubah Super Admin lain.' };
+    return withScriptLock_(function () {
+      const sheet = getSheet_(SHEET_ADMINS);
+      const rowNumber = sheet ? findAdminRow_(sheet, username) : -1;
+      if (rowNumber < 0) return { success: false, message: 'Admin tidak ditemukan. Muat ulang halaman.' };
+      const before = adminAccessOf_(username);
+      const supers = pengurusSuperNames_();
+      if (before && before.super && access.Peran !== PERAN_SUPER && supers.length <= 1) return { success: false, message: 'Ini satu-satunya Super Admin Pengurus. Angkat penggantinya dulu.' };
+      ADMIN_ACCESS_COLUMNS.forEach(function (header) {
+        sheet.getRange(rowNumber, ensureSheetColumn_(sheet, header)).setValue(sheetText_(access[header]));
+      });
+      invalidateSmallSheetCache_(['admins']);
+      invalidateAdminNotificationCaches_();
+      writeAuditLog_('UPDATE_ADMIN_ACCESS', session.username, username, accessSummary_(access));
+      const wasSuper = !!(before && before.super), isSuper = access.Peran === PERAN_SUPER;
+      if (wasSuper !== isSuper) notifySuperChange_(session.username, isSuper ? 'Super Admin baru' : 'Super Admin dicabut', username + (isSuper ? ' diangkat' : ' dijadikan Admin biasa') + ' oleh ' + session.username + '.');
+      return { success: true, message: 'Hak ' + username + ' disimpan.' };
+    });
+  } catch (err) { return { success: false, message: err.message }; }
+}
+
 function toggleAdminFromWarga(payload) {
   const session = requireSession_(payload && payload.sessionToken, ['super_admin']);
   const actor = session.username;
   const username = String(payload && payload.username || '').trim();
-  if (!isSuperAdmin_(actor)) return { success: false, message: 'Hanya SuperAdmin yang dapat mengubah status Admin.' };
   if (!username) return { success: false, message: 'Username warga tidak valid.' };
-  if (username.toLowerCase() === actor.toLowerCase() || isReservedSuperAdminUsername_(username)) return { success: false, message: 'SuperAdmin tidak perlu diaktifkan sebagai Admin.' };
+  if (username.toLowerCase() === actor.toLowerCase() || isReservedSuperAdminUsername_(username)) return { success: false, message: 'Status akun ini tidak bisa diubah dari sini.' };
   try {
     return withScriptLock_(function () {
-      const wargaSheet = getSheet_(SHEET_WARGA);
-      const wargaValues = wargaSheet.getDataRange().getValues();
-      const wargaHeaders = wargaValues[0] || [];
-      const wargaUsernameCol = wargaHeaders.indexOf('Username');
-      const wargaPinCol = wargaHeaders.indexOf('PIN');
-      const wargaRow = wargaValues.find(function (row, index) { return index > 0 && String(row[wargaUsernameCol] || '').toLowerCase() === username.toLowerCase(); });
-      if (!wargaRow) return { success: false, message: 'Warga tidak ditemukan.' };
+      const resident = findWargaRow_(username);
+      if (!resident) return { success: false, message: 'Warga tidak ditemukan.' };
       const adminSheet = getSheet_(SHEET_ADMINS);
       if (!adminSheet) return { success: false, message: 'Sheet Admins belum tersedia.' };
-      const adminValues = adminSheet.getDataRange().getValues();
-      const headers = adminValues[0] || [];
-      const usernameCol = headers.indexOf('Username');
-      let rowIndex = -1;
-      for (let i = 1; i < adminValues.length; i++) if (String(adminValues[i][usernameCol] || '').toLowerCase() === username.toLowerCase()) { rowIndex = i + 1; break; }
-      if (rowIndex > 0) {
-        adminSheet.deleteRow(rowIndex);
+      const rowNumber = findAdminRow_(adminSheet, username);
+      if (rowNumber > 0) {
+        const before = adminAccessOf_(username);
+        if (before && before.super) return { success: false, message: 'Akun ini Super Admin. Cabut dari Kelola Admin.' };
+        adminSheet.deleteRow(rowNumber);
         bumpSessionVersion_(username);
         writeAuditLog_('DEACTIVATE_ADMIN', actor, username, 'Dari Kelola Warga');
         return { success: true, isAdmin: false, message: 'Status Admin dinonaktifkan.' };
       }
-      const pinCol = headers.indexOf('PIN');
-      if (pinCol < 0 || wargaPinCol < 0 || !wargaRow[wargaPinCol]) return { success: false, message: 'PIN warga tidak ditemukan.' };
-      const newRow = headers.map(function (header) {
-        if (header === 'Username') return username;
-        if (header === 'PIN') return wargaRow[wargaPinCol];
-        if (header === 'Keterangan') return String(wargaRow[wargaHeaders.indexOf('Nama')] || 'Admin');
-        return '';
-      });
-      adminSheet.appendRow(newRow);
+      if (!resident.PIN) return { success: false, message: 'PIN warga tidak ditemukan.' };
+      const access = parseAccessInput_(payload.akses);
+      appendAdminRow_(String(resident.Username), resident.PIN, String(resident.Nama || 'Admin'), access);
       bumpSessionVersion_(username);
-      writeAuditLog_('ACTIVATE_ADMIN', actor, username, 'Dari Kelola Warga');
-      return { success: true, isAdmin: true, message: 'Warga diangkat menjadi Admin.' };
+      writeAuditLog_('ACTIVATE_ADMIN', actor, username, accessSummary_(access));
+      if (access.Peran === PERAN_SUPER) notifySuperChange_(actor, 'Super Admin baru', username + ' diangkat oleh ' + actor + '.');
+      return { success: true, isAdmin: true, message: 'Warga diangkat menjadi ' + access.Peran + '.' };
     });
   } catch (err) { return { success: false, message: err.message }; }
 }
@@ -2000,7 +2194,7 @@ function updateWargaByAdmin(payload) {
 }
 
 function updateWargaByAdminUnlocked_(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin'], 'warga');
   payload.adminUsername = session.username;
   const targetUsername = String(payload && payload.username || '').trim();
   if (!isAdminUsername_(payload.adminUsername)) {
@@ -2012,10 +2206,16 @@ function updateWargaByAdminUnlocked_(payload) {
     const statusWisma = validateString_(payload.statusWisma, 'Status di Wisma', 1, 80);
     const lantai = String(payload.lantai || '').trim();
     const unit = String(payload.unit || '').trim();
-    const normalizedFloorUnit = validateFloorUnit8O_(statusWisma, lantai, unit);
     const refStatus = getRefData().Status_Wisma || [];
     if (refStatus.length && refStatus.indexOf(statusWisma) < 0) throw new Error('Status di Wisma tidak tersedia pada RefData.');
+    const current = findWargaRow_(targetUsername);
+    if (!current) return { success: false, message: 'User tidak ditemukan.' };
+    if (!wargaInScope_(session, current)) return { success: false, message: 'Data warga ini di luar bidang atau tower Anda.' };
+    const tower = normalizeTower_(payload.tower) || wargaTower_(current) || TOWER_LEGACY;
+    if (!accessCoversTower_(session.role, session.akses, tower)) return { success: false, message: 'Anda tidak memegang Tower ' + tower + '. Minta Super Admin memindahkannya.' };
+    const normalizedFloorUnit = validateFloorUnit8O_(statusWisma, lantai, unit, tower);
     const sheet = getSheet_(SHEET_WARGA);
+    const towerCol = ensureSheetColumn_(sheet, 'Tower');
     const values = sheet.getDataRange().getValues();
     const headers = values[0];
     const usernameCol = headers.indexOf('Username');
@@ -2027,11 +2227,12 @@ function updateWargaByAdminUnlocked_(payload) {
     for (let i = 1; i < values.length; i++) {
       if (String(values[i][usernameCol]).toLowerCase() === targetUsername.toLowerCase()) {
         assertRowOwner_(sheet, i + 1, usernameCol, targetUsername);
+        sheet.getRange(i + 1, towerCol).setValue('Tower ' + tower);
         if (namaCol >= 0) sheet.getRange(i + 1, namaCol + 1).setValue(sheetText_(nama));
         if (statusCol >= 0) sheet.getRange(i + 1, statusCol + 1).setValue(sheetText_(statusWisma));
         if (lantaiCol >= 0) sheet.getRange(i + 1, lantaiCol + 1).setValue(normalizedFloorUnit.floor);
         if (unitCol >= 0) sheet.getRange(i + 1, unitCol + 1).setValue(normalizedFloorUnit.unit);
-        writeAuditLog_('UPDATE_WARGA', payload.adminUsername, targetUsername, 'Verifikasi nama/status/lantai/unit');
+        writeAuditLog_('UPDATE_WARGA', payload.adminUsername, targetUsername, 'Verifikasi nama/status/tower/lantai/unit');
         return { success: true };
       }
     }
@@ -2053,7 +2254,7 @@ function deleteWarga(payload) {
 }
 
 function deleteWargaUnlocked_(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin'], 'warga');
   payload.adminUsername = session.username;
   if (!isAdminUsername_(payload.adminUsername)) {
     return { success: false, message: 'Anda tidak memiliki akses.' };
@@ -2061,6 +2262,8 @@ function deleteWargaUnlocked_(payload) {
   if (session.role !== 'super_admin' && isAdminUsername_(String(payload.username || ''))) {
     return { success: false, message: 'Akun Admin hanya bisa dihapus oleh Super Admin.' };
   }
+  const targetRow = findWargaRow_(payload.username);
+  if (targetRow && !wargaInScope_(session, targetRow)) return { success: false, message: 'Data warga ini di luar bidang atau tower Anda.' };
   try {
     const sheet = getSheet_(SHEET_WARGA);
     const values = sheet.getDataRange().getValues();
@@ -2083,7 +2286,7 @@ function deleteWargaUnlocked_(payload) {
 
 // v24: ganti PIN sendiri. Semua sesi lama dicabut; perangkat ini langsung mendapat sesi baru.
 function changeMyPin(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
   const username = String(session.username || '');
   const oldPin = String(payload.pinLama || '').trim();
   const newPin = String(payload.pinBaru || '').trim();
@@ -2097,9 +2300,9 @@ function changeMyPin(payload) {
     const failed = withScriptLock_(function () {
       if (isLoginRateLimited_(username)) return { success: false, message: 'Terlalu banyak percobaan. Coba lagi dalam 10 menit.' };
       let valid = false;
-      if (session.role === 'super_admin') valid = verifySuperAdmin_(username, oldPin);
+      if (session.akunTeknis) valid = verifySuperAdmin_(username, oldPin);
       else {
-        const account = getSheetData_(session.role === 'admin' ? SHEET_ADMINS : SHEET_WARGA).find(function (row) {
+        const account = getSheetData_(session.baseRole === 'admin' ? SHEET_ADMINS : SHEET_WARGA).find(function (row) {
           return String(row.Username || '').toLowerCase() === username.toLowerCase();
         });
         valid = !!account && verifyStoredPin_(oldPin, account.PIN);
@@ -2109,7 +2312,7 @@ function changeMyPin(payload) {
         writeAuditLog_('CHANGE_OWN_PIN_FAILED', username, username, 'PIN lama salah');
         return { success: false, message: 'PIN lama salah.' };
       }
-      if (session.role === 'super_admin') {
+      if (session.akunTeknis) {
         PropertiesService.getScriptProperties().setProperties({ [PROP_SUPER_ADMIN_PIN_HASH]: newHash, [PROP_SUPER_ADMIN_PIN_SALT]: '' });
       } else if (!writeAccountPinHash_(username, newHash)) return { success: false, message: 'Akun tidak ditemukan.' };
       clearLoginFailures_(username);
@@ -2118,7 +2321,7 @@ function changeMyPin(payload) {
       return null;
     });
     if (failed) return failed;
-    const fresh = createSessionUser_({ username: username, isAdmin: session.role === 'admin', isSuperAdmin_: session.role === 'super_admin' }, session.persistent === true);
+    const fresh = createSessionUser_({ username: username, isAdmin: session.baseRole === 'admin', isSuperAdmin_: session.akunTeknis }, session.persistent === true);
     return { success: true, sessionToken: fresh.sessionToken, sessionExpiresAt: fresh.sessionExpiresAt, sessionPersistent: fresh.sessionPersistent,
       message: 'PIN berhasil diganti. Perangkat lain yang memakai akun ini harus masuk ulang.' };
   } catch (err) {
@@ -2128,13 +2331,20 @@ function changeMyPin(payload) {
 }
 
 function resetPin(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin', 'teknis'], 'warga');
   const adminUsername = session.username;
   if (!isAdminUsername_(adminUsername)) return { success: false, message: 'Anda tidak memiliki akses.' };
   const username = String(payload && payload.username || '').trim();
   if (!username) return { success: false, message: 'Username tidak valid.' };
+  // v25: akun teknis hanya boleh memulihkan Super Admin Pengurus; Admin biasa hanya warga di lingkupnya.
+  const targetAccess = adminAccessOf_(username);
+  if (session.role === 'teknis' && !(targetAccess && targetAccess.super)) return { success: false, message: 'Akun teknis hanya bisa mereset PIN Super Admin Pengurus.' };
+  if (session.role === 'admin' && !targetAccess) {
+    const targetRow = findWargaRow_(username);
+    if (targetRow && !wargaInScope_(session, targetRow)) return { success: false, message: 'Data warga ini di luar bidang atau tower Anda.' };
+  }
   // v24: PIN baru tampil di layar pereset, jadi PIN akun pengurus hanya boleh direset Super Admin.
-  if (session.role !== 'super_admin' && isAdminUsername_(username)) {
+  if (session.role === 'admin' && isAdminUsername_(username)) {
     return { success: false, message: username.toLowerCase() === adminUsername.toLowerCase()
       ? 'Untuk PIN Anda sendiri, gunakan Ganti PIN di Profil Saya.'
       : 'PIN akun Admin hanya bisa direset oleh Super Admin.' };
@@ -2238,18 +2448,27 @@ function aspirationStatusOf_(row) {
 function invalidateAdminNotificationCaches_() {
   try {
     const cache = CacheService.getScriptCache();
-    const keys = ['pending-work-v1:super', 'pending-work-v1:admin'];
-    Object.keys(getAdminUsernameSet_()).forEach(function (name) { if (name) keys.push(notificationSummaryCacheKey_(name)); });
-    cache.removeAll(keys);
+    const keys = [];
+    Object.keys(getAdminUsernameSet_()).forEach(function (name) { if (name) keys.push(notificationSummaryCacheKey_(name), pendingWorkCacheKey_(name)); });
+    if (keys.length) cache.removeAll(keys);
   } catch (err) {
     writeApplicationError_('invalidateAdminNotificationCaches_', err, 'sistem');
   }
 }
 
+// Siapa yang bisa menyelesaikan permintaan reset PIN ini: akun Super Admin oleh Super Admin/teknis,
+// akun Admin oleh Super Admin, warga oleh Admin bidang Data Warga di towernya.
+function canHandleReset_(session, username, residentVisible) {
+  const access = adminAccessOf_(username);
+  if (session.role === 'teknis') return !!access && access.super;
+  if (session.role === 'super_admin') return true;
+  return !access && residentVisible === true;
+}
+function pendingWorkCacheKey_(username) { return 'pending-work-v2:' + notificationSummaryCacheKey_(username); }
 function getPendingWork(sessionToken) {
-  const session = requireSession_(sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(sessionToken, ['admin', 'super_admin', 'teknis']);
   const cache = CacheService.getScriptCache();
-  const cacheKey = 'pending-work-v1:' + (session.role === 'super_admin' ? 'super' : 'admin');
+  const cacheKey = pendingWorkCacheKey_(session.username);
   const cached = cache.get(cacheKey);
   if (cached) {
     try { return JSON.parse(cached); } catch (ignore) { cache.remove(cacheKey); }
@@ -2276,8 +2495,8 @@ function getPendingWork(sessionToken) {
   try {
     const aspirasi = [];
     const aspirasiSheet = getSheet_(SHEET_DATA);
-    (aspirasiSheet ? getSheetData_(SHEET_DATA) : []).forEach(function (row) {
-      if (!row.ID) return;
+    (aspirasiSheet && can_(session, 'aspirasi') ? getSheetData_(SHEET_DATA) : []).forEach(function (row) {
+      if (!row.ID || !aspirasiInScope_(session, row)) return;
       const rawStatus = String(row.StatusAspirasi || '');
       const status = ['Baru', 'Dibaca', 'Diselesaikan', 'Ditolak'].indexOf(rawStatus) >= 0
         ? rawStatus
@@ -2293,23 +2512,23 @@ function getPendingWork(sessionToken) {
 
     const resetPin = [];
     const resetSheet = getSheet_(SHEET_RESETREQUESTS);
-    if (resetSheet) {
-      const wargaNames = {};
+    if (resetSheet && (can_(session, 'warga') || session.role === 'teknis')) {
+      const wargaNames = {}, wargaVisible = {};
       const wargaSheet = getSheet_(SHEET_WARGA);
       (wargaSheet ? getSheetData_(SHEET_WARGA) : []).forEach(function (row) {
         const username = String(row.Username || '').toLowerCase();
-        if (username) wargaNames[username] = String(row.Nama || '');
+        if (username) { wargaNames[username] = String(row.Nama || ''); wargaVisible[username] = wargaInScope_(session, row); }
       });
       getSheetData_(SHEET_RESETREQUESTS).forEach(function (row) {
         if (String(row.Status || '') !== 'Menunggu') return;
         const username = String(row.Username || '').trim();
-        if (!username) return;
+        if (!username || !canHandleReset_(session, username, wargaVisible[username.toLowerCase()])) return;
         resetPin.push({ username: username, nama: wargaNames[username.toLowerCase()] || '', ageDays: ageDays(row.Timestamp), rank: 0 });
       });
     }
 
     const feedback = [];
-    if (session.role === 'super_admin') {
+    if (session.role === 'super_admin' || session.role === 'teknis') {
       const feedbackSheet = getSheet_(SHEET_APPFEEDBACK);
       if (feedbackSheet) getSheetData_(SHEET_APPFEEDBACK).forEach(function (row) {
         if (!row.Masukan || String(row.Status || 'Baru') !== 'Baru') return;
@@ -2318,7 +2537,7 @@ function getPendingWork(sessionToken) {
     }
 
     const agendaUsulan = [];
-    if (getSheet_(SHEET_AGENDA_PROPOSALS)) getSheetData_(SHEET_AGENDA_PROPOSALS).forEach(function (row) {
+    if (can_(session, 'informasi') && getSheet_(SHEET_AGENDA_PROPOSALS)) getSheetData_(SHEET_AGENDA_PROPOSALS).forEach(function (row) {
       if (!row.ID || String(row.Status || '') !== 'Menunggu Verifikasi') return;
       agendaUsulan.push({ id: String(row.ID), judul: String(row.Judul || ''), tanggal: agendaDateKey_(row.Tanggal), ageDays: ageDays(row.Timestamp), rank: 0 });
     });
@@ -2333,7 +2552,7 @@ function getPendingWork(sessionToken) {
 function getNotificationSummary(sessionToken) {
   let actor = '';
   try {
-    const session = requireSession_(sessionToken, ['admin', 'super_admin']);
+    const session = requireSession_(sessionToken, ['admin', 'super_admin', 'teknis']);
     actor = session.username;
     const username = session.username;
     const cached = CacheService.getScriptCache().get(notificationSummaryCacheKey_(username));
@@ -2342,10 +2561,11 @@ function getNotificationSummary(sessionToken) {
     }
     const now = new Date().getTime();
     const result = { aspirasi: 0, kepuasan: 0, warga: 0, admin: 0, nomorPenting: 0, nomorDarurat: 0, resetPin: 0, anomaliWarga: 0, agendaUsulan: 0 };
-    result.anomaliWarga = getWargaFloorUnitAnomalies_().length;
-  const aspirasiSheet = getSheet_(SHEET_DATA);
+    const wargaRows = can_(session, 'warga') ? getSheetData_(SHEET_WARGA).filter(function (row) { return wargaInScope_(session, row); }) : [];
+    result.anomaliWarga = wargaRows.filter(function (row) { return !!getFloorUnitAnomaly8O_(row).reason; }).length;
+  const aspirasiSheet = can_(session, 'aspirasi') ? getSheet_(SHEET_DATA) : null;
   if (aspirasiSheet) {
-    const aspirasiRows = getSheetData_(SHEET_DATA);
+    const aspirasiRows = getSheetData_(SHEET_DATA).filter(function (row) { return aspirasiInScope_(session, row); });
     result.aspirasiTotal = aspirasiRows.length;
     result.aspirasiSudahSelesai = aspirasiRows.filter(function (row) { return String(row.Sudah_Ditindaklanjuti || 'Belum') === 'Sudah'; }).length;
     result.aspirasiBelumSelesai = aspirasiRows.filter(function (row) {
@@ -2366,11 +2586,11 @@ function getNotificationSummary(sessionToken) {
     const aspirasiLastSeen = getNotificationLastSeen_(username, 'aspirasi');
     if (aspirasiLastSeen === null) setNotificationLastSeen_(username, 'aspirasi');
     else result.aspirasi = getSheetData_(SHEET_DATA).filter(function (row) {
-      return aspirationStatusOf_(row) === 'Baru' && notificationDate_(row.Timestamp) > aspirasiLastSeen;
+      return aspirasiInScope_(session, row) && aspirationStatusOf_(row) === 'Baru' && notificationDate_(row.Timestamp) > aspirasiLastSeen;
     }).length;
   }
   // v19: usulan agenda menunggu, dengan aturan yang sama seperti aspirasi (A4).
-  if (getSheet_(SHEET_AGENDA_PROPOSALS)) {
+  if (can_(session, 'informasi') && getSheet_(SHEET_AGENDA_PROPOSALS)) {
     // Belum pernah membuka Kelola Agenda: semua usulan yang masih menunggu dihitung.
     const agendaLastSeen = getNotificationLastSeen_(username, 'agendaUsulan') || 0;
     result.agendaUsulan = getSheetData_(SHEET_AGENDA_PROPOSALS).filter(function (row) {
@@ -2378,7 +2598,7 @@ function getNotificationSummary(sessionToken) {
     }).length;
   }
   const sources = [
-    ['kepuasan', SHEET_KEPUASAN, ['Timestamp']],
+    ['kepuasan', SHEET_KEPUASAN, ['TimeStamp', 'Timestamp']],
     ['warga', SHEET_WARGA, ['CreatedAt', 'ProfileUpdatedAt']],
     ['admin', SHEET_ADMINS, ['CreatedAt', 'UpdatedAt']],
     ['nomorPenting', SHEET_NOMORPENTING, ['CreatedAt', 'UpdatedAt']],
@@ -2386,24 +2606,29 @@ function getNotificationSummary(sessionToken) {
   ];
   sources.forEach(function (source) {
     const menu = source[0];
+    const needed = { kepuasan: 'kepuasan', warga: 'warga', nomorPenting: 'kontak', nomorDarurat: 'kontak' }[menu];
+    if (needed ? !can_(session, needed) : session.role !== 'super_admin') return;
     const sheet = getSheet_(source[1]);
     if (!sheet) return;
     const lastSeen = getNotificationLastSeen_(username, menu);
     if (lastSeen === null) { setNotificationLastSeen_(username, menu); return; }
-    result[menu] = countNewNotificationRows_(getSheetData_(source[1]), lastSeen, source[2]);
+    result[menu] = countNewNotificationRows_(menu === 'warga' ? wargaRows : getSheetData_(source[1]), lastSeen, source[2]);
   });
   const resetSheet = getSheet_(SHEET_RESETREQUESTS);
-  if (resetSheet) {
+  if (resetSheet && (can_(session, 'warga') || session.role === 'teknis')) {
+    const visibleNames = {};
+    wargaRows.forEach(function (row) { visibleNames[String(row.Username || '').trim().toLowerCase()] = true; });
     const resetLastSeen = getNotificationLastSeen_(username, 'resetPin');
     if (resetLastSeen === null) {
       setNotificationLastSeen_(username, 'resetPin');
     } else {
       result.resetPin = getSheetData_(SHEET_RESETREQUESTS).filter(function (row) {
-        return String(row.Status || '') === 'Menunggu' && notificationDate_(row.Timestamp) > resetLastSeen;
+        return String(row.Status || '') === 'Menunggu' && notificationDate_(row.Timestamp) > resetLastSeen &&
+          canHandleReset_(session, String(row.Username || ''), visibleNames[String(row.Username || '').trim().toLowerCase()]);
       }).length;
     }
   }
-    try { const cap = getSpreadsheetCapacityCached_(); result.kapasitas = { level: cap.level, percent: cap.percent, usedCells: cap.usedCells, limitCells: cap.limitCells, largest: cap.largest }; } catch (ignore) {}
+    if (session.role !== 'admin' || session.akses.hak === null) try { const cap = getSpreadsheetCapacityCached_(); result.kapasitas = { level: cap.level, percent: cap.percent, usedCells: cap.usedCells, limitCells: cap.limitCells, largest: cap.largest }; } catch (ignore) {}
     result.generatedAt = now;
     CacheService.getScriptCache().put(notificationSummaryCacheKey_(username), JSON.stringify(result), 30);
     return result;
@@ -2413,7 +2638,7 @@ function getNotificationSummary(sessionToken) {
   }
 }
 function markNotificationSeen(sessionToken, menu) {
-  const session = requireSession_(sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(sessionToken, ['admin', 'super_admin', 'teknis']);
   const allowed = ['aspirasi', 'kepuasan', 'warga', 'admin', 'nomorPenting', 'nomorDarurat', 'resetPin', 'residentAspirasi', 'agendaUsulan'];
   if (allowed.indexOf(String(menu || '')) < 0) return { success: false, message: 'Menu notifikasi tidak valid.' };
   setNotificationLastSeen_(session.username, String(menu));
@@ -2421,7 +2646,7 @@ function markNotificationSeen(sessionToken, menu) {
   return { success: true };
 }
 function markAllNotificationsSeen(sessionToken) {
-  const session = requireSession_(sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(sessionToken, ['admin', 'super_admin', 'teknis']);
   ['aspirasi', 'kepuasan', 'warga', 'admin', 'nomorPenting', 'nomorDarurat', 'resetPin', 'agendaUsulan'].forEach(function (menu) {
     setNotificationLastSeen_(session.username, menu);
   });
@@ -2501,6 +2726,8 @@ function ensureAspirasiBookColumns_() {
     if (!sheet) throw new Error('Sheet Data Aspirasi tidak ditemukan.');
     ensureSheetColumn_(sheet, 'Lokasi_Masalah');
     ensureSheetColumn_(sheet, 'Lokasi_Masalah_Detail');
+    ensureSheetColumn_(sheet, 'Tower');
+    ensureSheetColumn_(sheet, 'Lokasi_Tower');
     PAPAN_COLUMNS.forEach(function (header) { ensureSheetColumn_(sheet, header); });
     return true;
   });
@@ -2520,7 +2747,7 @@ function isAdminUsername_(username) {
 // Perubahan yang diketik langsung di Google Sheets berlaku paling lambat 60 detik.
 // -------------------------------------------------------------------
 const SMALL_SHEET_CACHE_SECONDS = 60;
-const SMALL_SHEET_CACHE_PREFIX = 'sheetcache:v1:';
+const SMALL_SHEET_CACHE_PREFIX = 'sheetcache:v2:';
 
 function getCachedJson_(key, producer) {
   const cache = CacheService.getScriptCache();
@@ -2538,19 +2765,19 @@ function invalidateSmallSheetCache_(keys) {
   try { CacheService.getScriptCache().removeAll((keys || ['admins', 'systemConfig', 'refData', 'appInfo']).map(function (k) { return SMALL_SHEET_CACHE_PREFIX + k; })); } catch (ignore) {}
 }
 
-function getAdminUsernamesCached_() {
-  return getCachedJson_('admins', function () {
-    if (!getSheet_(SHEET_ADMINS)) return [];
-    return getSheetData_(SHEET_ADMINS).map(function (row) { return String(row.Username || '').trim().toLowerCase(); }).filter(Boolean);
-  });
-}
+function getAdminUsernamesCached_() { return Object.keys(getAdminAccessMapCached_()); }
 
 function isSuperAdmin_(username) {
   return !!username && username.toLowerCase() === String(getSuperAdminConfig_().username).toLowerCase();
 }
 
 function getAppInfoData_() {
-  return getCachedJson_('appInfo', function () { return getSheetData_(SHEET_APPINFO)[0] || {}; });
+  return getCachedJson_('appInfo', function () {
+    const info = getSheetData_(SHEET_APPINFO)[0] || {};
+    // v25: teks sambutan lama di sheet masih memakai nama lama aplikasi.
+    Object.keys(info).forEach(function (key) { if (typeof info[key] === 'string') info[key] = info[key].replace(/Teras Tower 2/gi, 'Teras WAP'); });
+    return info;
+  });
 }
 
 function getSystemConfig_() {
@@ -2579,6 +2806,8 @@ function getRefData() {
   });
   result.LokasiMasalah = ASPIRATION_LOCATION_TYPES.slice();
   result.Lantai = floorOptions8O_();
+  result.LantaiPerTower = {};
+  Object.keys(TOWER_FLOORS).forEach(function (tower) { result.LantaiPerTower[tower] = floorOptions8O_(tower); });
   result.Unit = unitSuffixOptions8O_();
   return result;
 }
@@ -2598,7 +2827,11 @@ function submitAspirasi(payload) {
     }
     const nama = validateString_(profile.Nama, 'Nama profil', 1, 120);
     const statusWisma = validateString_(profile.Status_Wisma, 'Status di Wisma', 1, 80);
-    const normalizedFloorUnit = validateFloorUnit8O_(statusWisma, profile.Lantai, profile.Unit);
+    const normalizedFloorUnit = validateFloorUnit8O_(statusWisma, profile.Lantai, profile.Unit, profile.Tower);
+    const tower = wargaTower_(profile) || TOWER_LEGACY;
+    const towerInput = String(payload.towerMasalah || '').trim();
+    const issueTower = !towerInput ? tower : (towerInput === TOWER_SHARED ? TOWER_SHARED : normalizeTower_(towerInput));
+    if (!issueTower) throw new Error('Pilih tower lokasi masalah.');
     const nomorWhatsApp = normalizeWhatsAppNumber_(profile.Nomor_WhatsApp);
     if (!nomorWhatsApp) throw new Error('Nomor WhatsApp pada profil tidak valid. Gunakan 08…, 8…, 62… atau +62…, lalu perbarui Profil Saya.');
 
@@ -2635,6 +2868,7 @@ function submitAspirasi(payload) {
       const rowValues = {
         ID: id, Timestamp: timestamp, Username: sheetText_(username), Email_Pengisi: sheetText_(username),
         Nama: sheetText_(nama), Status_Wisma: sheetText_(statusWisma),
+        Tower: 'Tower ' + tower, Lokasi_Tower: issueTower === TOWER_SHARED ? TOWER_SHARED : 'Tower ' + issueTower,
         Lantai: normalizedFloorUnit.floor, Unit: normalizedFloorUnit.unit,
         Nomor_WhatsApp: sheetText_(nomorWhatsApp), Jenis_Aspirasi: sheetText_(jenis),
         Kategori: sheetText_(kategori), Detail_Aspirasi: sheetText_(detail), Bukti_Pengaduan: buktiLink,
@@ -2646,7 +2880,7 @@ function submitAspirasi(payload) {
       sheet.appendRow(headers.map(function (header) { return Object.prototype.hasOwnProperty.call(rowValues, header) ? rowValues[header] : ''; }));
       writeAuditLog_('SUBMIT_ASPIRASI', username, id, kategori);
       // v12: notifikasi ke admin. Isi dibuat umum (tanpa nama warga) karena tampil di layar kunci.
-      queuePush_({ admins: true }, { title: 'Aspirasi baru masuk', body: 'Kategori: ' + kategori + '. Ketuk untuk menindaklanjuti.', page: 'admin', tag: 'aspirasi-' + id });
+      queuePush_({ admins: true, bidang: 'aspirasi', kategori: kategori, tower: issueTower }, { title: 'Aspirasi baru masuk', body: kategori + ' · ' + towerLabel_(issueTower) + '. Ketuk untuk menindaklanjuti.', page: 'admin', tag: 'aspirasi-' + id });
       invalidateAdminNotificationCaches_();
       return { success: true, id: id };
     });
@@ -2683,7 +2917,7 @@ function uploadFileToDrive_(fileObj, id, folderName) {
 // RIWAYAT
 // ===================================================================
 function getRiwayatSaya(username, sessionToken) {
-  const session = requireSession_(sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(sessionToken, SEMUA_PERAN);
   username = session.username;
   const data = getSheetData_(SHEET_DATA);
   return data
@@ -2701,6 +2935,7 @@ function getRiwayatSaya(username, sessionToken) {
         jenisAspirasi: row.Jenis_Aspirasi,
         kategori: row.Kategori,
         detailAspirasi: row.Detail_Aspirasi,
+        towerMasalah: aspirasiTower_(row),
         lokasiMasalah: String(row.Lokasi_Masalah || ''),
         lokasiMasalahDetail: String(row.Lokasi_Masalah_Detail || ''),
         kesediaanSwadaya: row.Kesediaan_Swadaya || '',
@@ -2720,7 +2955,7 @@ function getRiwayatSaya(username, sessionToken) {
 }
 
 function getFollowupPhoto(sessionToken, aspirationId) {
-  const session = requireSession_(sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(sessionToken, SEMUA_PERAN);
   const targetId = String(aspirationId || '').trim();
   if (!targetId) throw new Error('ID aspirasi tidak valid.');
   const rows = getSheetData_(SHEET_DATA);
@@ -2730,6 +2965,7 @@ function getFollowupPhoto(sessionToken, aspirationId) {
   if (session.role === 'resident' && owner !== String(session.username || '').toLowerCase()) {
     throw new Error('Anda tidak memiliki akses ke foto ini.');
   }
+  if (session.role !== 'resident' && owner !== String(session.username || '').toLowerCase() && !aspirasiInScope_(session, row)) throw new Error('Anda tidak memiliki akses ke foto ini.');
   const storedUrl = String(row.Foto_Tindak_Lanjut || '').trim();
   const fileIdMatch = storedUrl.match(/[-\w]{25,}/);
   if (!fileIdMatch) throw new Error('Foto tindak lanjut tidak tersedia.');
@@ -2758,20 +2994,17 @@ function formatTanggalISO_(dateValue) {
 // DASHBOARD ADMIN
 // ===================================================================
 function getSemuaAspirasi(requesterUsername, sessionToken) {
-  requireSession_(sessionToken, ['admin', 'super_admin']);
-  const requester = requireSession_(sessionToken, ['admin', 'super_admin']);
-  requesterUsername = requester.username;
-  if (!isAdminUsername_(requesterUsername)) {
-    return { authorized: false, data: [] };
-  }
+  const requester = requireSession_(sessionToken, ['admin', 'super_admin'], 'aspirasi');
   ensureAspirasiBookColumns_();
-  const data = getSheetData_(SHEET_DATA);
+  const data = getSheetData_(SHEET_DATA).filter(function (row) { return aspirasiInScope_(requester, row); });
   const mapped = data.map(function (row) {
     return {
       id: row.ID,
       timestamp: formatTanggal_(row.Timestamp),
       nama: row.Nama,
       statusWisma: row.Status_Wisma,
+      tower: normalizeTower_(row.Tower) || TOWER_LEGACY,
+      towerMasalah: aspirasiTower_(row),
       lantai: row.Lantai,
       unit: row.Unit,
       nomorWhatsApp: row.Nomor_WhatsApp,
@@ -2825,7 +3058,7 @@ function getSemuaAspirasi(requesterUsername, sessionToken) {
 }
 
 function updateTindakLanjut(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin'], 'aspirasi');
   payload.username = session.username;
   payload.adminUsername = session.username;
   if (!isAdminUsername_(payload.adminUsername)) {
@@ -2861,6 +3094,9 @@ function updateTindakLanjut(payload) {
 
       for (let i = 1; i < values.length; i++) {
         if (String(values[i][idCol] == null ? '' : values[i][idCol]).trim() === targetId) {
+          const rowObject = {};
+          values[0].forEach(function (header, c) { rowObject[header] = values[i][c]; });
+          if (!aspirasiInScope_(session, rowObject)) return { success: false, message: 'Aspirasi ini di luar bidang atau tower Anda.' };
           const previousStatus = String(values[i][statusCol] || 'Belum');
           const nextStatus = String(payload.status || 'Dibaca');
           if (['Diselesaikan', 'Ditolak', 'Dibaca'].indexOf(nextStatus) < 0) return { success: false, message: 'Status tindak lanjut tidak valid.' };
@@ -2910,7 +3146,7 @@ function updateTindakLanjut(payload) {
           // lama diganti (bukan ditambah).
           if (previousStatus8 === 'Baru' && status8 !== 'Baru') {
             const kategoriCol = headers.indexOf('Kategori');
-            queuePush_({ admins: true, excludeUsernames: [session.username] }, {
+            queuePush_({ admins: true, bidang: 'aspirasi', kategori: String(rowObject.Kategori || ''), tower: aspirasiTower_(rowObject), excludeUsernames: [session.username] }, {
               title: 'Aspirasi sudah ditangani',
               body: (kategoriCol >= 0 ? String(values[i][kategoriCol] || '') + ' · ' : '') + status8 + ' oleh ' + session.username,
               page: 'admin', tag: 'aspirasi-' + targetId
@@ -2960,7 +3196,7 @@ function repairAspirasiIds_() {
 // v17: versi publik hanya untuk halaman Kelola (admin). Warga membaca lewat getKontakData.
 function getNomorPentingData_() { return getSheetData_(SHEET_NOMORPENTING); }
 function getNomorPenting(sessionToken) {
-  requireSession_(sessionToken, ['admin', 'super_admin']);
+  requireSession_(sessionToken, ['admin', 'super_admin'], 'kontak');
   return getNomorPentingData_();
 }
 // v15: pastikan sheet punya kolom berjudul `header`; kembalikan nomor kolomnya (1-based).
@@ -2975,12 +3211,12 @@ function ensureSheetColumn_(sheet, header) {
 }
 function getNomorDaruratData_() { return getSheetData_(SHEET_NOMORDARURAT); }
 function getNomorDarurat(sessionToken) {
-  requireSession_(sessionToken, ['admin', 'super_admin']);
+  requireSession_(sessionToken, ['admin', 'super_admin'], 'kontak');
   return getNomorDaruratData_();
 }
 
 function saveNomorPenting(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin'], 'kontak');
   if (!isAdminUsername_(session.username)) return { success: false, message: 'Anda tidak memiliki akses admin.' };
   try {
     const input = Array.isArray(payload && payload.data) ? payload.data : [];
@@ -3006,7 +3242,7 @@ function saveNomorPenting(payload) {
 }
 
 function saveNomorDarurat(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin'], 'kontak');
   if (!isAdminUsername_(session.username)) return { success: false, message: 'Anda tidak memiliki akses admin.' };
   try {
     const input = Array.isArray(payload && payload.data) ? payload.data : [];
@@ -3030,25 +3266,20 @@ function saveNomorDarurat(payload) {
 // KELOLA ADMIN (HANYA SUPERADMIN)
 // ===================================================================
 function getAllAdmins(requesterUsername, sessionToken) {
-  const requester = requireSession_(sessionToken, ['super_admin']);
-  requesterUsername = requester.username;
-  if (!isSuperAdmin_(requesterUsername)) {
-    return { authorized: false, data: [] };
-  }
-  const data = getSheetData_(SHEET_ADMINS);
-  // The admin-management page only needs identity and description, not PINs.
-  const safeData = data.filter(function (row) { return !isSuperAdmin_(String(row.Username || '')); }).map(function (row) {
-    return { Username: row.Username || '', Keterangan: row.Keterangan || '' };
-  });
-  return { authorized: true, data: safeData };
+  const requester = requireSession_(sessionToken, ['super_admin', 'teknis']);
+  const data = getSheetData_(SHEET_ADMINS).filter(function (row) { return String(row.Username || '').trim() && !isSuperAdmin_(String(row.Username)); }).map(function (row) {
+    const access = readAdminAccess_(row);
+    return { Username: String(row.Username), Keterangan: row.Keterangan || '', super: access.super, hak: access.hak, kategori: access.kategori, tower: access.tower };
+  }).filter(function (item) { return requester.role !== 'teknis' || item.super; });
+  return {
+    authorized: true, data: data, teknis: requester.role === 'teknis', akunTeknis: requester.akunTeknis,
+    jumlahSuper: pengurusSuperNames_().length, bidang: ADMIN_PERMISSIONS, kategori: (getRefData().Kategori || []).map(String), tower: Object.keys(TOWER_FLOORS)
+  };
 }
 
 function addAdmin(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, ['super_admin', 'teknis']);
   payload.adminUsername = session.username;
-  if (!isSuperAdmin_(payload.adminUsername)) {
-    return { success: false, message: 'Hanya SuperAdmin yang dapat menambah admin.' };
-  }
   const username = String(payload.username || '').trim().toLowerCase();
   const pin = String(payload.pin || '').trim();
   const keterangan = String(payload.keterangan || '').trim();
@@ -3065,6 +3296,8 @@ function addAdmin(payload) {
   if (isWeakPin_(pin)) return { success: false, message: WEAK_PIN_MESSAGE };
 
   try {
+    const access = parseAccessInput_(payload.akses);
+    if (session.role === 'teknis' && access.Peran !== PERAN_SUPER) return { success: false, message: 'Akun teknis hanya bisa mengangkat Super Admin Pengurus.' };
     const pinHash = makePinHash_(pin);
     return withScriptLock_(function () {
       const existing = getSheetData_(SHEET_ADMINS);
@@ -3075,17 +3308,10 @@ function addAdmin(payload) {
       if (getSheetData_(SHEET_WARGA).some(function (row) { return String(row.Username || '').trim().toLowerCase() === username; })) {
         return { success: false, message: 'Username ini sudah dipakai akun warga. Angkat sebagai Admin dari Kelola Warga.' };
       }
-      const sheet = getSheet_(SHEET_ADMINS);
-      const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
-      const newRow = headers.map(function (h) {
-        if (h === 'Username') return sheetText_(username);
-        if (h === 'PIN') return pinHash;
-        if (h === 'Keterangan') return sheetText_(keterangan);
-        return '';
-      });
-      sheet.appendRow(newRow);
+      appendAdminRow_(username, pinHash, keterangan, access);
       bumpSessionVersion_(username);
-      writeAuditLog_('ADD_ADMIN', payload.adminUsername, username, keterangan);
+      writeAuditLog_('ADD_ADMIN', payload.adminUsername, username, accessSummary_(access));
+      if (access.Peran === PERAN_SUPER) notifySuperChange_(session.username, 'Super Admin baru', username + ' ditambahkan oleh ' + session.username + '.');
       return { success: true };
     });
   } catch (err) {
@@ -3096,11 +3322,13 @@ function addAdmin(payload) {
 function removeAdmin(payload) {
   const session = requireSession_(payload && payload.sessionToken, ['super_admin']);
   const adminUsername = session.username;
-  if (!isSuperAdmin_(adminUsername)) return { success: false, message: 'Hanya SuperAdmin yang dapat menghapus admin.' };
   const target = String(payload && payload.username || '').trim();
   if (!target) return { success: false, message: 'Username admin tidak valid.' };
+  if (target.toLowerCase() === String(adminUsername).toLowerCase()) return { success: false, message: 'Anda tidak bisa mencabut akun sendiri.' };
   try {
     return withScriptLock_(function () {
+      const before = adminAccessOf_(target);
+      if (before && before.super && pengurusSuperNames_().length <= 1) return { success: false, message: 'Ini satu-satunya Super Admin Pengurus. Angkat penggantinya dulu.' };
       const sheet = getSheet_(SHEET_ADMINS);
       const values = sheet.getDataRange().getValues();
       const headers = values[0] || [];
@@ -3116,6 +3344,7 @@ function removeAdmin(payload) {
       if (removed) {
         bumpSessionVersion_(target);
         writeAuditLog_('REMOVE_ADMIN', adminUsername, target, 'Dari Kelola Admin; sesi dicabut');
+        if (before && before.super) notifySuperChange_(adminUsername, 'Super Admin dicabut', target + ' dicabut oleh ' + adminUsername + '.');
       }
       return { success: true, removed: removed };
     });
@@ -3128,7 +3357,7 @@ function removeAdmin(payload) {
 // KUSTOMISASI (FIXED - with bgImage upload support)
 // ===================================================================
 function updateSystemConfig(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, ['super_admin', 'teknis']);
   if (!isAdminUsername_(session.username)) {
     return { success: false, message: 'Anda tidak memiliki akses admin.' };
   }
@@ -3203,7 +3432,7 @@ function upsertSystemConfigValue_(key, value) {
 }
 
 function saveBanners(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin'], 'konten');
   if (!isAdminUsername_(session.username)) return { success: false, message: 'Anda tidak memiliki akses admin.' };
   try {
     return withScriptLock_(function () {
@@ -3278,7 +3507,7 @@ function submitAppFeedbackUnlocked_(payload) {
 }
 
 function getAppFeedback(sessionToken) {
-  const session = requireSession_(sessionToken, ['super_admin']);
+  const session = requireSession_(sessionToken, ['super_admin', 'teknis']);
   const sheet = getAppFeedbackSheet_();
   const rows = getSheetData_(SHEET_APPFEEDBACK);
   const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(String);
@@ -3312,7 +3541,7 @@ function markAppFeedbackSeen(sessionToken) {
 }
 
 function markAppFeedbackSeenUnlocked_(sessionToken) {
-  requireSession_(sessionToken, ['super_admin']);
+  requireSession_(sessionToken, ['super_admin', 'teknis']);
   const sheet = getAppFeedbackSheet_();
   const headers = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(String);
   const readCol = headers.indexOf('Dibaca');
@@ -3322,7 +3551,7 @@ function markAppFeedbackSeenUnlocked_(sessionToken) {
 }
 
 function updateAppFeedback(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, ['super_admin', 'teknis']);
   const rowNumber = Number(payload && payload.rowNumber);
   const status = validateString_(payload && payload.status, 'Status', 1, 30);
   const catatan = sheetText_(String(payload && payload.catatanAdmin || '').trim().substring(0, 500));
@@ -3393,7 +3622,7 @@ function getRekapKepuasan() {
 }
 
 function getMyKepuasanThisWeek(username, sessionToken) {
-  const session = requireSession_(sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(sessionToken, SEMUA_PERAN);
   username = session.username;
   const data = getKepuasanData_();
   const now = new Date();
@@ -3404,7 +3633,7 @@ function getMyKepuasanThisWeek(username, sessionToken) {
 }
 
 function submitKepuasan(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
   try {
     const kategori = String(payload && payload.kategori || '').trim();
     const skor = Number(payload && payload.skor);
@@ -3428,7 +3657,7 @@ function submitKepuasan(payload) {
   }
 }
 function getAllKepuasanAdmin(requesterUsername, sessionToken) {
-  const requester = requireSession_(sessionToken, ['admin', 'super_admin']);
+  const requester = requireSession_(sessionToken, ['admin', 'super_admin'], 'kepuasan');
   requesterUsername = requester.username;
   if (!isAdminUsername_(requesterUsername)) {
     return { authorized: false, data: [], rekap: {} };
@@ -3461,7 +3690,7 @@ function getAllKepuasanAdmin(requesterUsername, sessionToken) {
 // darurat layanan umum (kode pendek seperti 110/112/119) agar tidak kosong saat genting.
 function getKontakData(sessionToken) {
   if (sessionToken) {
-    requireSession_(sessionToken, ['resident', 'admin', 'super_admin']);
+    requireSession_(sessionToken, SEMUA_PERAN);
     return { nomorPenting: getNomorPentingData_(), nomorDarurat: getNomorDaruratData_() };
   }
   return {
@@ -3477,7 +3706,7 @@ function getKontakData(sessionToken) {
 // dirender di klien. Waktu server dipakai sebagai acuan Asia/Jakarta.
 // ===================================================================
 function getAppClock(sessionToken) {
-  requireSession_(sessionToken, ['resident', 'admin', 'super_admin']);
+  requireSession_(sessionToken, SEMUA_PERAN);
   const now = new Date();
   return {
     epochMs: now.getTime(),
@@ -3724,7 +3953,7 @@ function invalidateAgendaCacheRange_(fromKey, toKey) {
 }
 
 function getAgendaCalendar(sessionToken, yearValue, monthValue) {
-  const session = requireSession_(sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(sessionToken, SEMUA_PERAN);
   const agendaSheet = getSheet_(SHEET_AGENDA);
   const now = new Date();
   let year, month;
@@ -3736,7 +3965,7 @@ function getAgendaCalendar(sessionToken, yearValue, monthValue) {
     if (!Number.isInteger(year) || year < 2000 || year > 2100 || !Number.isInteger(month) || month < 1 || month > 12) throw new Error('Bulan kalender tidak valid.');
   }
   const monthKey = String(year) + '-' + ('0' + month).slice(-2);
-  const isAdmin = session.role === 'admin' || session.role === 'super_admin';
+  const isAdmin = can_(session, 'informasi');
   const cache = CacheService.getScriptCache();
   const cacheKey = agendaMonthCacheKey_(year, month, isAdmin);
   let events = null;
@@ -3774,7 +4003,7 @@ function getAgendaCalendar(sessionToken, yearValue, monthValue) {
 }
 
 function saveAgenda(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin'], 'informasi');
   payload = payload || {};
   const id = String(payload.id || '').trim();
   const date = String(payload.date || '').trim();
@@ -3831,13 +4060,13 @@ function saveAgenda(payload) {
     }
     invalidateAgendaCacheRange_(date, repeatMode ? repeatUntil : '');
     writeAuditLog_(id ? 'UPDATE_TOWER_AGENDA' : 'CREATE_TOWER_AGENDA', session.username, eventId, title + (repeatMode ? ' (' + repeatMode + ' s.d. ' + repeatUntil + ')' : ''));
-    if (!id) queuePush_({ all: true }, { title: 'Agenda baru Tower 2', body: title + ' — ' + formatAgendaDateForPush_(date, startTime) + (repeatMode ? ' · ' + agendaRepeatLabel_({ mode: repeatMode, until: repeatUntil }).toLowerCase() : ''), page: 'kalenderKerja' });
+    if (!id) queuePush_({ all: true }, { title: 'Agenda baru', body: title + ' — ' + formatAgendaDateForPush_(date, startTime) + (repeatMode ? ' · ' + agendaRepeatLabel_({ mode: repeatMode, until: repeatUntil }).toLowerCase() : ''), page: 'kalenderKerja' });
     return { success: true, id: eventId, message: id ? 'Agenda berhasil diperbarui.' : 'Agenda berhasil ditambahkan.' };
   });
 }
 
 function setAgendaActive(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin'], 'informasi');
   const id = String(payload && payload.id || '').trim();
   const active = payload && payload.active === true;
   if (!id || id.length > 80) return { success: false, message: 'ID agenda tidak valid.' };
@@ -3920,14 +4149,14 @@ function submitAgendaProposal(payload) {
     cache.put(rateKey, '1', 20);
     writeAuditLog_('SUBMIT_AGENDA_PROPOSAL', session.username, id, title);
     // v19 (A12): kabari admin agar usulan cepat diperiksa.
-    queuePush_({ admins: true }, { title: 'Usulan agenda baru', body: title + ' — ' + formatAgendaDateForPush_(date, startTime), page: 'kelolaAgenda', tag: 'agenda-usulan-' + id });
+    queuePush_({ admins: true, bidang: 'informasi' }, { title: 'Usulan agenda baru', body: title + ' — ' + formatAgendaDateForPush_(date, startTime), page: 'kelolaAgenda', tag: 'agenda-usulan-' + id });
     invalidateAdminNotificationCaches_();
     return { success: true, id: id, message: 'Usulan agenda terkirim dan menunggu pemeriksaan Admin. Agenda belum tampil di kalender.' };
   });
 }
 
 function getAgendaManagementData(sessionToken) {
-  const session = requireSession_(sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(sessionToken, ['admin', 'super_admin'], 'informasi');
   const agendaSheet = getSheet_(SHEET_AGENDA);
   const proposalSheet = getSheet_(SHEET_AGENDA_PROPOSALS);
   const agenda = (agendaSheet ? getSheetData_(SHEET_AGENDA) : []).map(function (row) {
@@ -3958,7 +4187,7 @@ function getAgendaManagementData(sessionToken) {
 }
 
 function reviewAgendaProposal(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin'], 'informasi');
   payload = payload || {};
   const id = validateString_(payload.id, 'ID usulan', 1, 80);
   const decision = String(payload.decision || '').trim();
@@ -4016,15 +4245,15 @@ function reviewAgendaProposal(payload) {
     proposalSheet.getRange(rowNumber, reviewedByCol).setValue(sheetText_(session.username));
     if (agendaIdCol > 0) proposalSheet.getRange(rowNumber, agendaIdCol).setValue(agendaId);
     writeAuditLog_(decision === 'approve' ? 'APPROVE_AGENDA_PROPOSAL' : 'REJECT_AGENDA_PROPOSAL', session.username, id, note || String(proposal.Judul || ''));
-    if (decision === 'approve') queuePush_({ all: true, excludeUsernames: [String(proposal.Username || '')] }, { title: 'Agenda baru Tower 2', body: String(proposal.Judul || '') + ' — ' + formatAgendaDateForPush_(agendaDateKey_(proposal.Tanggal), agendaTimeKey_(proposal.JamMulai)), page: 'kalenderKerja' });
+    if (decision === 'approve') queuePush_({ all: true, excludeUsernames: [String(proposal.Username || '')] }, { title: 'Agenda baru', body: String(proposal.Judul || '') + ' — ' + formatAgendaDateForPush_(agendaDateKey_(proposal.Tanggal), agendaTimeKey_(proposal.JamMulai)), page: 'kalenderKerja' });
     // v19 (A12): kabari pengusul hasilnya, termasuk catatan admin bila ditolak.
     if (proposal.Username) {
       queuePush_({ usernames: [String(proposal.Username)] }, decision === 'approve'
-        ? { title: 'Usulan agenda disetujui', body: String(proposal.Judul || '') + ' sudah tampil di kalender Tower 2.', page: 'kalenderKerja' }
+        ? { title: 'Usulan agenda disetujui', body: String(proposal.Judul || '') + ' sudah tampil di kalender.', page: 'kalenderKerja' }
         : { title: 'Usulan agenda belum disetujui', body: String(proposal.Judul || '') + (note ? ' — ' + note : ''), page: 'kalenderKerja' });
     }
     // Notifikasi "Usulan agenda baru" di HP admin lain diganti, dan bulatan diperbarui.
-    queuePush_({ admins: true, excludeUsernames: [session.username] }, { title: 'Usulan agenda sudah diperiksa', body: String(proposal.Judul || '') + ' · ' + (decision === 'approve' ? 'disetujui' : 'ditolak') + ' oleh ' + session.username, page: 'kelolaAgenda', tag: 'agenda-usulan-' + id });
+    queuePush_({ admins: true, bidang: 'informasi', excludeUsernames: [session.username] }, { title: 'Usulan agenda sudah diperiksa', body: String(proposal.Judul || '') + ' · ' + (decision === 'approve' ? 'disetujui' : 'ditolak') + ' oleh ' + session.username, page: 'kelolaAgenda', tag: 'agenda-usulan-' + id });
     invalidateAdminNotificationCaches_();
     return { success: true, agendaId: agendaId, message: decision === 'approve' ? 'Usulan disetujui dan agenda sekarang tampil di kalender.' : 'Usulan agenda ditolak.' };
   });
@@ -4126,7 +4355,7 @@ function runAccountCleanup_(options) {
         const deadline = new Date(registered + ACCOUNT_CLEANUP_DAYS * DAY_MS_);
         queuePush_({ usernames: [username] }, {
           title: 'Lengkapi profil Anda',
-          body: 'Akun Teras Tower 2 Anda akan dihapus otomatis pada ' +
+          body: 'Akun Teras WAP Anda akan dihapus otomatis pada ' +
             Utilities.formatDate(deadline, 'Asia/Jakarta', 'dd/MM/yyyy') + ' bila profil belum dilengkapi.',
           page: 'profil'
         });
@@ -4243,7 +4472,7 @@ function scrubUserRows_(sheetName, usernameHeader, username, changes) {
 }
 
 function deleteMyAccount(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
   const username = String(session.username || '').trim();
   if (session.role !== 'resident' || isAdminUsername_(username)) {
     return { success: false, message: 'Akun pengurus tidak bisa dihapus dari sini. Minta Super Admin mencabut akses admin Anda terlebih dahulu.' };
@@ -4301,7 +4530,7 @@ function deleteMyAccount(payload) {
       wargaSheet.deleteRow(rowIndex + 1);
       bumpSessionVersion_(username);
       writeAuditLog_('DELETE_OWN_ACCOUNT', username, username, JSON.stringify(report));
-      return { success: true, message: 'Akun Anda sudah dihapus. Terima kasih telah menggunakan Teras Tower 2.' };
+      return { success: true, message: 'Akun Anda sudah dihapus. Terima kasih telah menggunakan Teras WAP.' };
     });
   } catch (err) {
     writeApplicationError_('deleteMyAccount', err, username);
@@ -4354,15 +4583,44 @@ function checkAdminAccounts_() {
   const added = Array.isArray(known) ? names.filter(function (name, index) { return known.indexOf(name) < 0 && names.indexOf(name) === index; }) : [];
   added.forEach(function (name) { findings.push(name + ': Admin baru sejak pemeriksaan sebelumnya'); });
   props.setProperty('ADMIN_NAMES_KNOWN', JSON.stringify(names));
+  // v25: Super Admin Pengurus baru juga dilaporkan, termasuk yang ditulis langsung di sheet.
+  invalidateSmallSheetCache_(['admins']);
+  const supers = pengurusSuperNames_();
+  let knownSupers = null;
+  try { knownSupers = JSON.parse(props.getProperty('SUPER_NAMES_KNOWN') || 'null'); } catch (ignore) {}
+  if (Array.isArray(knownSupers)) supers.forEach(function (name) { if (knownSupers.indexOf(name) < 0) findings.push(name + ': Super Admin baru sejak pemeriksaan sebelumnya'); });
+  props.setProperty('SUPER_NAMES_KNOWN', JSON.stringify(supers));
   const signature = findings.join(' | ');
   if (signature !== (props.getProperty('ADMIN_CHECK_LAST') || '')) {
     props.setProperty('ADMIN_CHECK_LAST', signature);
     if (findings.length) {
       writeApplicationError_('Pemeriksaan akun Admin', new Error(signature), 'sistem');
-      if (superName) queuePush_({ usernames: [superName] }, { title: 'Periksa akun Admin', body: findings.length + ' hal perlu dilihat. Buka Log Sistem untuk rinciannya.', page: 'diagnostics' });
+      queuePush_({ usernames: [superName].concat(supers).filter(Boolean) }, { title: 'Periksa akun Admin', body: findings.length + ' hal perlu dilihat. Periksa daftar di Kelola Admin.', page: 'kelolaAdmin' });
     }
   }
   return findings;
+}
+
+// v25: menulis "Tower 2" pada data lama yang belum punya tower (akun berprofil lengkap dan aspirasi),
+// supaya isi spreadsheet sama dengan yang dianggap aplikasi. Akun baru yang belum lengkap dibiarkan.
+function fillLegacyTower_() {
+  const report = { warga: 0, aspirasi: 0 };
+  [[SHEET_WARGA, 'warga'], [SHEET_DATA, 'aspirasi']].forEach(function (item) {
+    const sheet = getSheet_(item[0]);
+    if (!sheet || sheet.getLastRow() < 2) return;
+    const towerCol = ensureSheetColumn_(sheet, 'Tower');
+    const values = sheet.getDataRange().getValues();
+    const headers = values[0].map(String);
+    const userCol = headers.indexOf(item[1] === 'warga' ? 'Username' : 'ID'), completeCol = headers.indexOf('ProfileComplete');
+    const column = values.slice(1).map(function (row) {
+      const now = row[towerCol - 1];
+      const legacy = now === '' && String(row[userCol] || '') && (item[1] === 'aspirasi' || isProfileCompleteValue_(row[completeCol]));
+      if (legacy) report[item[1]]++;
+      return [legacy ? 'Tower ' + TOWER_LEGACY : now];
+    });
+    if (report[item[1]]) sheet.getRange(2, towerCol, column.length, 1).setValues(column);
+  });
+  return report;
 }
 
 function jalankanPembersihanAkunHarian(e) {
@@ -4374,6 +4632,7 @@ function jalankanPembersihanAkunHarian(e) {
     try { report.jelajahTitik = withScriptLock_(function () { return fillJelajahCoordinates_(25); }); } catch (err) { writeApplicationError_('fillJelajahCoordinates_', err, 'sistem'); }
     try { report.logNotifikasiDipangkas = withScriptLock_(pruneNotificationLog_); } catch (err) { writeApplicationError_('pruneNotificationLog_', err, 'sistem'); }
     try { report.idAspirasi = withScriptLock_(repairAspirasiIds_); } catch (err) { writeApplicationError_('repairAspirasiIds_', err, 'sistem'); }
+    try { report.towerLama = withScriptLock_(fillLegacyTower_); } catch (err) { writeApplicationError_('fillLegacyTower_', err, 'sistem'); }
     try { report.akunAdmin = checkAdminAccounts_(); } catch (err) { writeApplicationError_('checkAdminAccounts_', err, 'sistem'); }
     try { report.retensi = withScriptLock_(applyDataRetention_); } catch (err) { writeApplicationError_('applyDataRetention_', err, 'sistem'); }
     // v20: pasang pemicu pengingat agenda bila belum ada (tanpa perlu dijalankan dari editor).
@@ -4474,7 +4733,7 @@ function validatePushToken_(token) {
 
 // Dipanggil aplikasi setelah login & izin notifikasi diberikan.
 function registerPushToken(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
   const token = validatePushToken_(payload && payload.token);
   const platform = String(payload && payload.platform || 'android').toLowerCase() === 'ios' ? 'ios' : (String(payload && payload.platform || '').toLowerCase() === 'web' ? 'web' : 'android');
   return withScriptLock_(function () {
@@ -4494,7 +4753,7 @@ function registerPushToken(payload) {
 
 // Dipanggil aplikasi saat keluar, agar perangkat tidak menerima notifikasi akun itu lagi.
 function unregisterPushToken(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
   const token = validatePushToken_(payload && payload.token);
   return withScriptLock_(function () {
     removePushTokensWhere_(function (row) {
@@ -4504,7 +4763,7 @@ function unregisterPushToken(payload) {
   });
 }
 
-// target: { all: true } | { admins: true } | { usernames: ['a','b'] }
+// target: { all: true } | { admins: true, bidang, kategori, tower } | { usernames: ['a','b'] }
 // message: { title, body, page }
 function queuePush_(target, message) {
   PUSH_QUEUE_.push({ target: target || {}, message: message || {} });
@@ -4552,6 +4811,20 @@ function getFcmAccessToken_(forceRefresh) {
   return accessToken;
 }
 
+// target.bidang/kategori/tower menyaring Admin sesuai haknya; Super Admin Pengurus selalu menerima.
+// target.teknis = pemberitahuan teknis (kapasitas data).
+function adminReceivesPush_(username, target) {
+  const role = accountRole_(username);
+  if (role === 'super_admin') return true;
+  if (role === 'teknis') return target.teknis === true;
+  const access = adminAccessOf_(username);
+  if (!access) return false;
+  if (target.teknis) return access.hak === null;
+  if (!target.bidang) return true;
+  if (target.bidang === 'aspirasi') return accessCoversAspirasi_(role, access, target.tower, target.kategori);
+  return accessAllows_(role, access, target.bidang);
+}
+
 function resolvePushRecipients_(target, allTokens, adminSet) {
   if (target.platform) allTokens = allTokens.filter(function (item) { return (item.platform || 'android') === target.platform; });
   if (target.excludeUsernames && target.excludeUsernames.length) {
@@ -4560,7 +4833,7 @@ function resolvePushRecipients_(target, allTokens, adminSet) {
     allTokens = allTokens.filter(function (item) { return !skip[String(item.username || '').toLowerCase()]; });
   }
   if (target.all) return allTokens;
-  if (target.admins) return allTokens.filter(function (item) { return adminSet[item.username.toLowerCase()]; });
+  if (target.admins) return allTokens.filter(function (item) { return adminSet[item.username.toLowerCase()] && adminReceivesPush_(item.username, target); });
   const wanted = {};
   (target.usernames || []).forEach(function (name) { wanted[String(name || '').toLowerCase()] = true; });
   return allTokens.filter(function (item) { return wanted[item.username.toLowerCase()]; });
@@ -4572,7 +4845,7 @@ function buildFcmMessage_(token, message) {
   return {
     message: {
       token: token,
-      notification: { title: String(message.title || 'Teras Tower 2').substring(0, 100), body: String(message.body || '').substring(0, 400) },
+      notification: { title: String(message.title || 'Teras WAP').substring(0, 100), body: String(message.body || '').substring(0, 400) },
       data: data,
       android: { priority: 'HIGH', notification: Object.assign({ channel_id: PUSH_CHANNEL_ID, icon: 'ic_stat_tt2', color: '#0E9CBF' }, message.tag ? { tag: String(message.tag).substring(0, 64) } : {}) },
       apns: Object.assign({ payload: { aps: { sound: 'default' } } }, message.tag ? { headers: { 'apns-collapse-id': String(message.tag).substring(0, 64) } } : {})
@@ -4655,7 +4928,7 @@ function describePushTarget_(target) {
   target = target || {};
   const suffix = target.platform ? ' (' + target.platform + ')' : '';
   if (target.all) return { kind: 'semua', text: 'Semua warga' + suffix };
-  if (target.admins) return { kind: 'admin', text: 'Admin' + (target.excludeUsernames && target.excludeUsernames.length ? ' (kecuali ' + target.excludeUsernames.join(', ') + ')' : '') + suffix };
+  if (target.admins) return { kind: 'admin', text: 'Admin' + (target.teknis ? ' teknis' : target.bidang ? ' bidang ' + ADMIN_PERMISSIONS[target.bidang] : '') + (target.excludeUsernames && target.excludeUsernames.length ? ' (kecuali ' + target.excludeUsernames.join(', ') + ')' : '') + suffix };
   return { kind: 'pribadi', text: (target.usernames || []).join(', ') + suffix };
 }
 
@@ -4695,12 +4968,15 @@ function pruneNotificationLog_() {
 }
 
 function getNotificationLog(sessionToken) {
-  const session = requireSession_(sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(sessionToken, ['admin', 'super_admin', 'teknis']);
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NOTIF_LOG);
   if (!sheet || sheet.getLastRow() < 2) return { success: true, items: [] };
   const isSuper = session.role === 'super_admin';
   const items = getSheetData_(SHEET_NOTIF_LOG).filter(function (row) {
-    return isSuper || String(row.Jenis || '') !== 'pribadi';
+    const kind = String(row.Jenis || '');
+    if (isSuper) return true;
+    // Admin yang haknya dibatasi hanya melihat kiriman untuk semua warga.
+    return kind === 'semua' || (kind === 'admin' && (session.role === 'teknis' || session.akses.hak === null));
   }).slice(-150).reverse().map(function (row) {
     return {
       waktu: row.Waktu ? formatTanggal_(row.Waktu) : '', jenis: String(row.Jenis || ''), sasaran: String(row.Sasaran || ''),
@@ -4746,7 +5022,7 @@ function readPengumuman_() {
 }
 
 function sendPengumuman(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin'], 'informasi');
   if (!isAdminUsername_(session.username)) return { success: false, message: 'Anda tidak memiliki akses.' };
   try {
     const judul = validateString_(payload.judul, 'Judul pengumuman', 3, 80);
@@ -4769,7 +5045,7 @@ function sendPengumuman(payload) {
 }
 
 function getPengumumanTerbaru(sessionToken) {
-  requireSession_(sessionToken, ['resident', 'admin', 'super_admin']);
+  requireSession_(sessionToken, SEMUA_PERAN);
   const latest = readPengumuman_()[0];
   if (!latest || !latest.dikirimPada) return { success: true, pengumuman: null };
   const age = Date.now() - new Date(latest.dikirimPada).getTime();
@@ -4777,7 +5053,7 @@ function getPengumumanTerbaru(sessionToken) {
 }
 
 function getPengumumanAdmin(sessionToken) {
-  const session = requireSession_(sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(sessionToken, ['admin', 'super_admin'], 'informasi');
   if (!isAdminUsername_(session.username)) return { success: false, message: 'Anda tidak memiliki akses.' };
   return { success: true, daftar: readPengumuman_().slice(0, 20), perangkat: readPushTokens_().length, pushAktif: !!getFcmConfig_() };
 }
@@ -4856,7 +5132,7 @@ function reportApkRelease(payload) {
     upsertSystemConfigValue_('ApkTautanUnduh', APK_DOWNLOAD_URL);
     writeAuditLog_('RILIS_APK', 'github', version, APK_DOWNLOAD_URL);
     queuePush_({ all: true, platform: 'android' }, {
-      title: '⬆️ Versi baru Teras Tower 2',
+      title: '⬆️ Versi baru Teras WAP',
       body: 'Versi ' + version + ' sudah tersedia. Ketuk untuk mengunduh, lalu pasang di atas aplikasi lama.',
       page: 'beranda',
       url: APK_DOWNLOAD_URL
@@ -4868,7 +5144,7 @@ function reportApkRelease(payload) {
 // v15: isi FAQ bawaan. Dipakai sampai Admin pertama kali mengubah FAQ; setelah itu
 // isinya disalin ke sheet "FAQ" dan sheet itulah sumbernya.
 const FAQ_DEFAULTS = [
-  ["Mengenal aplikasi","warga","Apa itu Teras Tower 2?","Aplikasi warga Tower 2 Wisma Atlet Pademangan untuk menyampaikan aspirasi, menilai layanan, melihat agenda, menghubungi nomor penting, dan berbagi rekomendasi tempat di sekitar. Aplikasi dikelola pengurus Tower 2."],
+  ["Mengenal aplikasi","warga","Apa itu Teras WAP?","Aplikasi warga Tower 1, 2, dan 3 Wisma Atlet Pademangan untuk menyampaikan aspirasi, menilai layanan, melihat agenda, menghubungi nomor penting, dan berbagi rekomendasi tempat di sekitar. Aplikasi dikelola pengurus Paguyuban."],
   ["Mengenal aplikasi","warga","Apa saja isi menu bawah?","Kontak Darurat untuk nomor yang perlu cepat dihubungi. Tombol tengah (Aspirasi) untuk mengirim masukan, kritik, atau pengaduan. Menu berisi semua layanan lain. Logo di kiri atas membawa Anda kembali ke Beranda."],
   ["Mengenal aplikasi","warga","Apa yang tampil di Beranda?","Salam dan jam, pengumuman terbaru dari pengurus, banner kegiatan, agenda terdekat, dan ringkasan kepuasan layanan warga."],
   ["Mengenal aplikasi","warga","Bagaimana memasang aplikasi di HP?","Android: unduh berkas APK dari tautan resmi pengurus, lalu izinkan pemasangan dari sumber tersebut saat diminta. iPhone: buka alamat aplikasi di Safari, tekan tombol Bagikan, lalu pilih “Tambahkan ke Layar Utama”."],
@@ -4893,11 +5169,11 @@ const FAQ_DEFAULTS = [
   ["Kalender kerja","warga","Bagaimana melihat detail agenda?","Sentuh tanggalnya. Detail agenda, nama hari libur, atau hari peringatan muncul di jendela kecil."],
   ["Kalender kerja","warga","Bagaimana mengusulkan agenda?","Tekan “+ Usulkan agenda” atau pilih tanggal lalu tekan tombol usulan. Agenda tampil setelah disetujui Admin."],
   ["Kalender kerja","warga","Waktu agenda memakai zona apa?","Semua jam memakai Waktu Indonesia Barat (WIB)."],
-  ["Kontak darurat & penting","warga","Apa beda Kontak Darurat dan Kontak Penting?","Kontak Darurat berisi nomor untuk keadaan genting seperti ambulans, pemadam kebakaran, polisi, dan rumah sakit. Kontak Penting berisi nomor sehari-hari di lingkungan Tower 2, misalnya pengelola dan keamanan."],
+  ["Kontak darurat & penting","warga","Apa beda Kontak Darurat dan Kontak Penting?","Kontak Darurat berisi nomor untuk keadaan genting seperti ambulans, pemadam kebakaran, polisi, dan rumah sakit. Kontak Penting berisi nomor sehari-hari di lingkungan WAP, misalnya pengelola dan keamanan."],
   ["Kontak darurat & penting","warga","Bagaimana cara menghubungi?","Sentuh kotak kontak, lalu pilih Telepon atau WhatsApp."],
   ["Kontak darurat & penting","warga","Nomornya salah atau sudah tidak aktif?","Sampaikan lewat Aspirasi (jenis Masukan) agar Admin memperbaikinya."],
-  ["Jelajah sekitar","warga","Apa itu Jelajah Sekitar?","Kumpulan rekomendasi tempat di sekitar Tower 2 dari sesama warga: kuliner, jasa, kesehatan, fasilitas umum, dan lainnya. Halaman depannya menampilkan tempat yang paling disukai warga dan yang baru ditambahkan."],
-  ["Jelajah sekitar","warga","Bagaimana mencari tempat?","Ketik di kolom cari (nama, jenis, tag, atau alamat), atau ketuk kategori. Hasil bisa diurutkan berdasarkan rating, jarak terdekat dari Tower 2, atau yang terbaru, dan disaring hanya yang Terverifikasi."],
+  ["Jelajah sekitar","warga","Apa itu Jelajah Sekitar?","Kumpulan rekomendasi tempat di sekitar WAP dari sesama warga: kuliner, jasa, kesehatan, fasilitas umum, dan lainnya. Halaman depannya menampilkan tempat yang paling disukai warga dan yang baru ditambahkan."],
+  ["Jelajah sekitar","warga","Bagaimana mencari tempat?","Ketik di kolom cari (nama, jenis, tag, atau alamat), atau ketuk kategori. Hasil bisa diurutkan berdasarkan rating, jarak terdekat dari WAP, atau yang terbaru, dan disaring hanya yang Terverifikasi."],
   ["Jelajah sekitar","warga","Bagaimana memberi rekomendasi?","Pilih Beri rekomendasi. Langkah 1: cari nama tempat atau alamatnya, pilih hasil yang tepat, lalu geser titik di peta bila perlu. Bisa juga memakai lokasi Anda saat sedang berada di sana. Langkah 2: pilih kategori dan jenis, ceritakan tempatnya, lalu kirim. Tidak perlu membuka Google Maps."],
   ["Jelajah sekitar","warga","Tempatnya tidak ditemukan saat dicari. Bagaimana?","Tempat kecil kadang belum terdaftar di Google. Geser atau ketuk titik di peta tepat di lokasinya, lalu tulis namanya di langkah 2. Anda juga bisa menempel tautan Google Maps lewat pilihan di bawah peta."],
   ["Jelajah sekitar","warga","Apa arti angka 1–5 pada kisaran harga?","Perkiraan harga per orang: 1 = di bawah Rp15 ribu, 2 = Rp15–30 ribu, 3 = Rp30–50 ribu, 4 = Rp50–100 ribu, 5 = di atas Rp100 ribu. Boleh dikosongkan."],
@@ -4917,8 +5193,8 @@ const FAQ_DEFAULTS = [
   ["Untuk Admin","admin","Bagaimana mengirim pengumuman?","Buka Kirim Pengumuman, isi judul dan isi. Pengumuman dikirim sebagai notifikasi ke semua HP Android dan tampil di Beranda selama 3 hari. Maksimal 10 pengumuman per jam."],
   ["Untuk Admin","admin","Bagaimana mengelola agenda dan usulan warga?","Di Kelola Agenda, tambahkan agenda atau periksa usulan warga lalu setujui atau tolak. Agenda yang tidak dipakai bisa diarsipkan tanpa menghapus riwayatnya."],
   ["Untuk Admin","admin","Bagaimana mengatur Nomor Penting dan Darurat?","Nomor Penting punya kategori Pengelola, Keamanan, dan Lainnya. Warga melihat kelompoknya bila kategorinya lebih dari satu. Satu kontak bisa punya beberapa nomor, pisahkan dengan koma."],
-  ["Untuk Admin","admin","Apa yang bisa diatur di Kelola Jelajah?","Empat tab: Tabel Rekomendasi (ubah, verifikasi, arsipkan, moderasi komentar), Kategori & Jenis, Laporan (laporan info salah dari warga), dan Pengaturan (titik Tower 2 dan pelengkapan titik lokasi data lama)."],
-  ["Untuk Admin","admin","Kenapa jarak belum tampil di Jelajah?","Jarak dihitung dari titik Tower 2 yang diatur di Kelola Jelajah → Pengaturan. Cara paling tepat: berdiri di Tower 2, tekan Pakai lokasi saya, lalu Simpan titik."],
+  ["Untuk Admin","admin","Apa yang bisa diatur di Kelola Jelajah?","Empat tab: Tabel Rekomendasi (ubah, verifikasi, arsipkan, moderasi komentar), Kategori & Jenis, Laporan (laporan info salah dari warga), dan Pengaturan (titik acuan WAP dan pelengkapan titik lokasi data lama)."],
+  ["Untuk Admin","admin","Kenapa jarak belum tampil di Jelajah?","Jarak dihitung dari titik acuan WAP yang diatur di Kelola Jelajah → Pengaturan. Cara paling tepat: berdiri di area WAP, tekan Pakai lokasi saya, lalu Simpan titik."],
   ["Untuk Admin","admin","Bagaimana menangani laporan info salah?","Buka Kelola Jelajah → Laporan. Ubah tempatnya bila infonya salah, arsipkan bila tempatnya sudah tutup, lalu tekan Tandai selesai."],
   ["Untuk Admin","admin","Apa fungsi Notifikasi dan Tandai semua dibaca?","Halaman Notifikasi merangkum data baru sejak terakhir Anda membuka tiap menu, ditambah daftar Perlu Tindakan. Tandai semua dibaca mengosongkan hitungan tanpa menghapus data."],
   ["Untuk Admin","admin","Bagaimana mengubah isi FAQ?","Buka Kartu Pengelolaan → Kelola FAQ. Tambah, ubah, hapus, atau geser urutan pertanyaan. Pilih \"Tampil untuk\" agar pertanyaan hanya terlihat oleh peran tertentu. Perubahan langsung tampil di Bantuan & FAQ."],
@@ -4960,7 +5236,7 @@ const FAQ_V19_ADDITIONS = [
 Array.prototype.push.apply(FAQ_DEFAULTS, FAQ_V19_ADDITIONS);
 // v20: agenda berulang dan pengingat H-1 (Script Property FAQ_V20=1).
 const FAQ_V20_ADDITIONS = [
-  ['Kalender Kerja', 'warga', 'Apakah saya diingatkan sebelum agenda?', 'Ya. Sekitar pukul 17.00 WIB, aplikasi mengirim notifikasi berisi agenda Tower 2 untuk besok. Pastikan notifikasi aplikasi diizinkan di HP Anda.'],
+  ['Kalender Kerja', 'warga', 'Apakah saya diingatkan sebelum agenda?', 'Ya. Sekitar pukul 17.00 WIB, aplikasi mengirim notifikasi berisi agenda WAP untuk besok. Pastikan notifikasi aplikasi diizinkan di HP Anda.'],
   ['Kalender Kerja', 'warga', 'Apa arti tanda 🔁 di agenda?', 'Agenda itu berulang, misalnya setiap minggu atau setiap bulan, sampai tanggal yang tertulis di sampingnya.'],
   ['Kalender Kerja', 'admin', 'Bagaimana membuat agenda berulang?', 'Di Kelola Agenda, buat agenda seperti biasa lalu pilih "Ulangi" setiap minggu atau setiap bulan dan isi tanggal akhirnya (paling lama 1 tahun). Agenda bulanan pada tanggal 29–31 dilewati di bulan yang tidak punya tanggal itu. Mengubah atau mengarsipkan agenda berulang berlaku untuk seluruh seri.']
 ];
@@ -4974,11 +5250,35 @@ const FAQ_V21_ADDITIONS = [
 Array.prototype.push.apply(FAQ_DEFAULTS, FAQ_V21_ADDITIONS);
 // v22: cakupan aplikasi (Script Property FAQ_V22=1).
 const FAQ_V22_ADDITIONS = [
-  ['Mengenal aplikasi', 'warga', 'Apakah aplikasi ini terhubung ke Tenant Relation WAP?', 'Tidak secara langsung. Aplikasi ini tidak terhubung langsung ke Tenant Relation WAP, hanya ke Paguyuban yang diwakili Koordinator Tower 2 WAP. Segala aspirasi akan dibantu push ke para Pengelola agar lebih cepat ditindaklanjuti dan diawasi bersama.'],
-  ['Mengenal aplikasi', 'warga', 'Siapa yang boleh memakai aplikasi ini?', 'Untuk penghuni, pengunjung, pengelola, dan siapa pun yang pernah berada di Tower 2 Wisma Atlet Pademangan. Masukan dari mereka semua diterima; saat mendaftar, pilih status yang sesuai.']
+  ['Mengenal aplikasi', 'warga', 'Apakah aplikasi ini terhubung ke Tenant Relation WAP?', 'Tidak secara langsung. Aplikasi ini tidak terhubung langsung ke Tenant Relation WAP, hanya ke Paguyuban warga WAP. Segala aspirasi akan dibantu push ke para Pengelola agar lebih cepat ditindaklanjuti dan diawasi bersama.'],
+  ['Mengenal aplikasi', 'warga', 'Siapa yang boleh memakai aplikasi ini?', 'Untuk penghuni, pengunjung, pengelola, dan siapa pun yang pernah berada di Tower 1, 2, atau 3 Wisma Atlet Pademangan. Masukan dari mereka semua diterima; saat mendaftar, pilih status yang sesuai.']
 ];
 Array.prototype.push.apply(FAQ_DEFAULTS, FAQ_V22_ADDITIONS);
-const FAQ_MIGRATIONS = [['FAQ_V19', 'V19', FAQ_V19_ADDITIONS], ['FAQ_V20', 'V20', FAQ_V20_ADDITIONS], ['FAQ_V21', 'V21', FAQ_V21_ADDITIONS], ['FAQ_V22', 'V22', FAQ_V22_ADDITIONS]];
+// v25: Teras WAP (Tower 1–3, hak Admin per bidang).
+const FAQ_V25_ADDITIONS = [
+  ['Mengenal aplikasi', 'warga', 'Saya sudah punya akun Teras Tower 2. Perlu mendaftar lagi?', 'Tidak. Username dan PIN lama tetap dipakai, dan akun Anda otomatis tercatat di Tower 2. Kalau Anda tinggal di tower lain, ubah di Profil Saya.'],
+  ['Untuk Admin', 'admin', 'Kenapa saya tidak melihat semua menu pengelolaan?', 'Setiap Admin hanya melihat bidang, kategori aspirasi, dan tower yang diberikan Super Admin. Kalau ada yang kurang, minta Super Admin mengubahnya di Kelola Admin.'],
+  ['Untuk Super Admin', 'super', 'Bagaimana membatasi hak seorang Admin?', 'Buka Kelola Admin, pilih Atur hak, lalu centang bidangnya. Untuk bidang Aspirasi, kategorinya bisa dipilih. Tower juga bisa dibatasi. Perubahan berlaku saat itu juga, tanpa Admin masuk ulang.'],
+  ['Untuk Super Admin', 'super', 'Apa beda Super Admin Pengurus dan Super Admin Teknis?', 'Super Admin Pengurus memegang pekerjaan harian dan mengangkat Admin. Super Admin Teknis menangani log galat, penyimpanan, dan tampilan, serta memulihkan akun Super Admin Pengurus bila PIN-nya hilang. Ia tidak bisa membuka data warga dan aspirasi lewat aplikasi.']
+];
+// Nama dan cakupan lama yang diganti di FAQ yang sudah tersimpan di sheet.
+const FAQ_V25_REPLACEMENTS = [
+  ["Teras Tower 2", "Teras WAP"],
+  ["warga Tower 2 Wisma Atlet Pademangan", "warga Tower 1, 2, dan 3 Wisma Atlet Pademangan"],
+  ["hanya ke Paguyuban yang diwakili Koordinator Tower 2 WAP", "hanya ke Paguyuban warga WAP"],
+  ["berada di Tower 2 Wisma Atlet", "berada di Tower 1, 2, atau 3 Wisma Atlet"],
+  ["dikelola pengurus Tower 2", "dikelola pengurus Paguyuban"],
+  ["lingkungan Tower 2", "lingkungan WAP"],
+  ["sekitar Tower 2", "sekitar WAP"],
+  ["terdekat dari Tower 2", "terdekat dari WAP"],
+  ["titik Tower 2", "titik acuan WAP"],
+  ["berdiri di Tower 2", "berdiri di area WAP"],
+  ["agenda Tower 2", "agenda WAP"]
+];
+const FAQ_MIGRATIONS = [['FAQ_V19', 'V19', FAQ_V19_ADDITIONS], ['FAQ_V20', 'V20', FAQ_V20_ADDITIONS], ['FAQ_V21', 'V21', FAQ_V21_ADDITIONS], ['FAQ_V22', 'V22', FAQ_V22_ADDITIONS], ['FAQ_V25', 'V25', FAQ_V25_ADDITIONS]];
+function replaceOldScope_(text) {
+  return FAQ_V25_REPLACEMENTS.reduce(function (out, pair) { return out.split(pair[0]).join(pair[1]); }, String(text || ''));
+}
 function faqMigrationPending_(props) {
   return FAQ_REVISIONS.some(function (r) { return props.getProperty(r.flag) !== '1'; }) || FAQ_MIGRATIONS.some(function (m) { return props.getProperty(m[0]) !== '1'; });
 }
@@ -4992,7 +5292,7 @@ const FAQ_REVISIONS = [
 ];
 
 function faqRolesFor_(role) {
-  if (role === 'super_admin') return ['warga', 'admin', 'super'];
+  if (role === 'super_admin' || role === 'teknis') return ['warga', 'admin', 'super'];
   if (role === 'admin') return ['warga', 'admin'];
   return ['warga'];
 }
@@ -5029,6 +5329,17 @@ function ensureFaqSheet_() {
   } else if (faqMigrationPending_(props)) {
     const existing = sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, FAQ_HEADERS.length).getValues() : [];
     const questions = existing.map(function (r) { return String(r[3] || '').trim().toLowerCase(); });
+    if (props.getProperty('FAQ_V25') !== '1') {
+      // Dijalankan sebelum pertanyaan baru ditambahkan; jawaban buatan pengurus ikut diganti hanya pada nama/cakupan lama.
+      existing.forEach(function (row, index) {
+        const next = [row[3], row[4]].map(function (text) {
+          return replaceOldScope_(text);
+        });
+        if (next[0] === String(row[3] || '') && next[1] === String(row[4] || '')) return;
+        sheet.getRange(index + 2, 4, 1, 2).setValues([[sheetText_(next[0]), sheetText_(next[1])]]);
+        questions[index] = next[0].trim().toLowerCase();
+      });
+    }
     let order = existing.reduce(function (m, r) { return Math.max(m, Number(r[5]) || 0); }, 0);
     const now = new Date();
     FAQ_MIGRATIONS.forEach(function (m) {
@@ -5044,7 +5355,7 @@ function ensureFaqSheet_() {
     const revisions = FAQ_REVISIONS.filter(function (r) { return props.getProperty(r.flag) !== '1'; });
     if (revisions.length && sheet.getLastRow() > 1) {
       sheet.getRange(2, 5, sheet.getLastRow() - 1, 1).getValues().forEach(function (row, index) {
-        const hit = revisions.find(function (r) { return r.old === String(row[0]); });
+        const hit = revisions.find(function (r) { return r.old === String(row[0]) || replaceOldScope_(r.old) === String(row[0]); });
         if (hit) sheet.getRange(index + 2, 5).setValue(hit.now);
       });
     }
@@ -5064,14 +5375,14 @@ function mapFaqId_(id) {
 }
 
 function getFaq(sessionToken) {
-  const session = requireSession_(sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(sessionToken, SEMUA_PERAN);
   const allowed = faqRolesFor_(session.role);
   const items = readFaqItems_().filter(function (item) { return allowed.indexOf(item.peran) >= 0; });
-  return { success: true, items: items, canEdit: session.role !== 'resident', editableRoles: session.role === 'super_admin' ? FAQ_ROLES : ['warga', 'admin'] };
+  return { success: true, items: items, canEdit: can_(session, 'informasi'), editableRoles: session.role === 'super_admin' ? FAQ_ROLES : ['warga', 'admin'] };
 }
 
 function saveFaqItem(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin'], 'informasi');
   try {
     const editable = session.role === 'super_admin' ? FAQ_ROLES : ['warga', 'admin'];
     const peran = String(payload.peran || 'warga');
@@ -5105,7 +5416,7 @@ function saveFaqItem(payload) {
 }
 
 function deleteFaqItem(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin'], 'informasi');
   try {
     const editable = session.role === 'super_admin' ? FAQ_ROLES : ['warga', 'admin'];
     return withScriptLock_(function () {
@@ -5124,7 +5435,7 @@ function deleteFaqItem(payload) {
 
 // Menggeser pertanyaan satu langkah ke atas/bawah di dalam bagiannya.
 function moveFaqItem(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin'], 'informasi');
   try {
     const direction = Number(payload.direction) < 0 ? -1 : 1;
     return withScriptLock_(function () {
@@ -5156,7 +5467,7 @@ function moveFaqItem(payload) {
 //   tanpa kunci API). Kuota akun Gmail: ±1.000 pencarian/hari — dibatasi 900/hari dan
 //   40/jam per akun agar aman. Hasil pencarian disimpan di cache 6 jam.
 // • Favorit (JelajahFavorit) dan laporan info salah (JelajahLaporan).
-// • Titik Tower 2 diatur Admin (SystemConfig TowerLat/TowerLng); jarak hanya tampil bila sudah diatur.
+// • Titik acuan jarak diatur Admin (SystemConfig TowerLat/TowerLng); jarak hanya tampil bila sudah diatur.
 // ===================================================================
 const SHEET_JELAJAH_FAVORIT = 'JelajahFavorit';
 const SHEET_JELAJAH_LAPORAN = 'JelajahLaporan';
@@ -5275,7 +5586,7 @@ function haversineMeters_(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 function searchJelajahPlaces(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
   const query = String(payload && payload.query || '').trim().replace(/\s+/g, ' ');
   if (query.length < 3 || query.length > 120) return { success: false, message: 'Ketik minimal 3 huruf nama tempat atau alamat.' };
   const tower = getJelajahTowerLocation_();
@@ -5301,7 +5612,7 @@ function searchJelajahPlaces(payload) {
   return { success: true, results: results };
 }
 function reverseJelajahLocation(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
   const coord = parseJelajahCoordinate_(payload && payload.lat, payload && payload.lng);
   if (!coord) return { success: false, message: 'Titik berada di luar wilayah Jabodetabek.' };
   try { takeGeocodeBudget_(session.username); } catch (err) { return { success: false, message: err.message }; }
@@ -5356,7 +5667,7 @@ function jelajahSenderName_(username) {
 }
 
 function updateJelajahRecommendation(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
   payload = payload || {};
   const id = String(payload.id || '').trim();
   let input;
@@ -5368,7 +5679,7 @@ function updateJelajahRecommendation(payload) {
       if (found.row < 0) return { success: false, message: 'Rekomendasi tidak ditemukan. Muat ulang halaman.' };
       const owner = String(found.values[found.headers.indexOf('Username')] || '');
       const isOwner = owner.toLowerCase() === String(session.username).toLowerCase();
-      if (!isOwner && session.role === 'resident') return { success: false, message: 'Hanya pengirim yang dapat mengubah rekomendasi ini.' };
+      if (!isOwner && !can_(session, 'konten')) return { success: false, message: 'Hanya pengirim yang dapat mengubah rekomendasi ini.' };
       if (String(found.values[found.headers.indexOf('StatusRekomendasi')] || 'Aktif') === 'Dihapus') return { success: false, message: 'Rekomendasi ini sedang diarsipkan.' };
       const catalog = getJelajahCatalog_();
       const oldCategory = String(found.values[found.headers.indexOf('Kategori')] || ''), oldType = String(found.values[found.headers.indexOf('Jenis')] || '');
@@ -5387,7 +5698,7 @@ function updateJelajahRecommendation(payload) {
 }
 
 function toggleJelajahFavorite(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
   const id = String(payload && payload.recommendationId || '').trim();
   if (!id) return { success: false, message: 'Rekomendasi tidak valid.' };
   return withScriptLock_(function () {
@@ -5403,7 +5714,7 @@ function toggleJelajahFavorite(payload) {
 }
 
 function submitJelajahReport(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
   payload = payload || {};
   const id = String(payload.recommendationId || '').trim();
   const reason = String(payload.alasan || '');
@@ -5420,7 +5731,7 @@ function submitJelajahReport(payload) {
       const reportId = 'LAP-' + Utilities.getUuid().substring(0, 8);
       appendRowByHeaders_(sheet, { ID: reportId, RecommendationID: id, Username: sheetText_(session.username), NamaPelapor: sheetText_(jelajahSenderName_(session.username)), Alasan: reason, Catatan: sheetText_(note), CreatedAt: new Date(), Status: 'Baru' });
       writeAuditLog_('REPORT_JELAJAH', session.username, id, reason);
-      queuePush_({ admins: true }, { title: 'Laporan info Jelajah', body: reason + ': ' + String(rec.NamaLokasi || ''), page: 'kelolaJelajah' });
+      queuePush_({ admins: true, bidang: 'konten' }, { title: 'Laporan info Jelajah', body: reason + ': ' + String(rec.NamaLokasi || ''), page: 'kelolaJelajah' });
       return { success: true, message: 'Terima kasih. Laporan dikirim ke Admin.' };
     });
   } catch (err) {
@@ -5448,7 +5759,7 @@ function setJelajahTowerLocation(payload) {
     upsertSystemConfigValue_('TowerLat', coord.lat);
     upsertSystemConfigValue_('TowerLng', coord.lng);
     writeAuditLog_('SET_TOWER_LOCATION', session.username, 'SystemConfig', coord.lat + ',' + coord.lng);
-    return { success: true, message: 'Titik Tower 2 disimpan.', tower: coord };
+    return { success: true, message: 'Titik acuan disimpan.', tower: coord };
   });
 }
 
@@ -5496,7 +5807,7 @@ function fillJelajahCoordinates(sessionToken) {
 // ===================================================================
 const PAPAN_COLUMNS = ['Publik', 'JudulPublik', 'LokasiPublik', 'CatatanPublik', 'PublikPada', 'PublikOleh', 'DibacaPada', 'SelesaiPada'];
 const SHEET_ASPIRASI_DUKUNGAN = 'AspirasiDukungan';
-const PAPAN_CACHE_KEY = 'papan-v1';
+const PAPAN_CACHE_KEY = 'papan-v2';
 
 function invalidatePapanCache_() {
   try { CacheService.getScriptCache().remove(PAPAN_CACHE_KEY); } catch (ignore) {}
@@ -5546,7 +5857,7 @@ function buildPapanBase_() {
     const stage = papanStage_(row);
     const updated = Math.max(notificationDate_(row.LastUpdatedAt) || 0, notificationDate_(row.PublikPada) || 0, t0 || 0);
     items.push({
-      id: String(row.ID), kategori: String(row.Kategori || ''), judul: String(row.JudulPublik || ''), lokasi: String(row.LokasiPublik || 'Area umum'),
+      id: String(row.ID), kategori: String(row.Kategori || ''), judul: String(row.JudulPublik || ''), tower: towerLabel_(aspirasiTower_(row)), lokasi: String(row.LokasiPublik || 'Area umum'),
       catatan: String(row.CatatanPublik || ''), step: stage.step, statusLabel: stage.label, ditolak: !!stage.rejected,
       masukPada: t0 ? formatTanggal_(new Date(t0)) : '', diperbaruiMs: updated
     });
@@ -5573,7 +5884,7 @@ function papanSupportIndex_(username) {
 }
 
 function getPapanTindakLanjut(sessionToken) {
-  const session = requireSession_(sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(sessionToken, SEMUA_PERAN);
   const base = buildPapanBase_();
   const support = papanSupportIndex_(session.username);
   const owned = {};
@@ -5589,7 +5900,7 @@ function getPapanTindakLanjut(sessionToken) {
 }
 
 function getPapanDetail(sessionToken, id) {
-  const session = requireSession_(sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(sessionToken, SEMUA_PERAN);
   const target = String(id || '').trim();
   const row = getSheetData_(SHEET_DATA).find(function (r) { return String(r.ID || '') === target && String(r.Publik || '') === 'Ya'; });
   if (!row) return { success: false, message: 'Aspirasi ini tidak (lagi) ditampilkan di papan.' };
@@ -5603,7 +5914,7 @@ function getPapanDetail(sessionToken, id) {
   return {
     success: true,
     item: {
-      id: target, kategori: String(row.Kategori || ''), judul: String(row.JudulPublik || ''), lokasi: String(row.LokasiPublik || 'Area umum'),
+      id: target, kategori: String(row.Kategori || ''), judul: String(row.JudulPublik || ''), tower: towerLabel_(aspirasiTower_(row)), lokasi: String(row.LokasiPublik || 'Area umum'),
       step: stage.step, statusLabel: stage.label, ditolak: !!stage.rejected, timeline: timeline,
       dukungan: support.counts[target] || 0, didukung: !!support.mine[target],
       milikSaya: String(row.Username || '').toLowerCase() === String(session.username || '').toLowerCase()
@@ -5612,7 +5923,7 @@ function getPapanDetail(sessionToken, id) {
 }
 
 function setAspirasiPublik(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin'], 'aspirasi');
   const id = String(payload.id || '').trim();
   const publik = !!payload.publik;
   const judul = publik ? validateString_(payload.judul, 'Judul untuk warga', 5, 120) : '';
@@ -5629,6 +5940,9 @@ function setAspirasiPublik(payload) {
     const col = function (h) { return headers.indexOf(h) + 1; };
     for (let i = 1; i < values.length; i++) {
       if (String(values[i][col('ID') - 1] == null ? '' : values[i][col('ID') - 1]).trim() !== id) continue;
+      const rowObject = {};
+      headers.forEach(function (header, c) { rowObject[header] = values[i][c]; });
+      if (!aspirasiInScope_(session, rowObject)) return { success: false, message: 'Aspirasi ini di luar bidang atau tower Anda.' };
       const wasPublic = String(values[i][col('Publik') - 1] || '') === 'Ya';
       sheet.getRange(i + 1, col('Publik')).setValue(publik ? 'Ya' : '');
       if (publik) {
@@ -5652,7 +5966,7 @@ function setAspirasiPublik(payload) {
 
 // Pelapor menyembunyikan aspirasinya sendiri dari papan.
 function hideMyAspirasiFromPapan(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
   const id = String(payload.id || '').trim();
   return withScriptLock_(function () {
     const sheet = getSheet_(SHEET_DATA);
@@ -5666,7 +5980,9 @@ function hideMyAspirasiFromPapan(payload) {
       sheet.getRange(i + 1, pubCol + 1).setValue('');
       writeAuditLog_('UNPUBLISH_ASPIRASI', session.username, id, 'Disembunyikan oleh pelapor');
       invalidatePapanCache_();
-      queuePush_({ admins: true }, { title: 'Aspirasi disembunyikan pelapor', body: 'Pelapor meminta aspirasinya tidak tampil di Papan Tindak Lanjut.', page: 'admin' });
+      const rowObject = {};
+      headers.forEach(function (header, c) { rowObject[header] = values[i][c]; });
+      queuePush_({ admins: true, bidang: 'aspirasi', kategori: String(rowObject.Kategori || ''), tower: aspirasiTower_(rowObject) }, { title: 'Aspirasi disembunyikan pelapor', body: 'Pelapor meminta aspirasinya tidak tampil di Papan Tindak Lanjut.', page: 'admin' });
       return { success: true, message: 'Aspirasi Anda tidak lagi tampil di papan.' };
     }
     return { success: false, message: 'Aspirasi tidak ditemukan.' };
@@ -5674,7 +5990,7 @@ function hideMyAspirasiFromPapan(payload) {
 }
 
 function toggleAspirasiDukungan(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
   const id = String(payload.id || '').trim();
   const row = getSheetData_(SHEET_DATA).find(function (r) { return String(r.ID || '') === id && String(r.Publik || '') === 'Ya'; });
   if (!row) return { success: false, message: 'Aspirasi ini tidak (lagi) ditampilkan di papan.' };
@@ -5722,9 +6038,9 @@ function getApresiasiDukunganSheet_() {
 }
 
 function getApresiasi(sessionToken) {
-  const session = requireSession_(sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(sessionToken, SEMUA_PERAN);
   const me = String(session.username || '').toLowerCase();
-  const canModerate = session.role === 'admin' || session.role === 'super_admin';
+  const canModerate = can_(session, 'konten');
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_APRESIASI);
   if (!sheet || sheet.getLastRow() < 2) return { success: true, items: [], targets: APRESIASI_TARGETS, canModerate: canModerate };
   const counts = {}, mine = {};
@@ -5751,7 +6067,7 @@ function getApresiasi(sessionToken) {
 }
 
 function submitApresiasi(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
   const untuk = String(payload.untuk || '').trim();
   if (APRESIASI_TARGETS.indexOf(untuk) < 0) return { success: false, message: 'Pilih untuk siapa apresiasi ini.' };
   const untukDetail = String(payload.untukDetail || '').trim();
@@ -5774,9 +6090,9 @@ function submitApresiasi(payload) {
 }
 
 function deleteApresiasi(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
   const id = String(payload.id || '').trim();
-  const canModerate = session.role === 'admin' || session.role === 'super_admin';
+  const canModerate = can_(session, 'konten');
   return withScriptLock_(function () {
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_APRESIASI);
     if (!sheet) return { success: false, message: 'Apresiasi tidak ditemukan.' };
@@ -5785,7 +6101,7 @@ function deleteApresiasi(payload) {
     for (let i = 1; i < values.length; i++) {
       if (String(values[i][h.indexOf('ID')]) !== id) continue;
       const owner = String(values[i][h.indexOf('Username')] || '').toLowerCase();
-      if (!canModerate && owner !== String(session.username || '').toLowerCase()) return { success: false, message: 'Hanya penulis, Admin, atau Super Admin yang bisa menghapus.' };
+      if (!canModerate && owner !== String(session.username || '').toLowerCase()) return { success: false, message: 'Hanya penulis atau pengurus bidang Konten yang bisa menghapus.' };
       sheet.getRange(i + 1, h.indexOf('Status') + 1).setValue('Dihapus');
       sheet.getRange(i + 1, h.indexOf('DihapusOleh') + 1).setValue(sheetText_(session.username));
       sheet.getRange(i + 1, h.indexOf('DihapusPada') + 1).setValue(new Date());
@@ -5797,7 +6113,7 @@ function deleteApresiasi(payload) {
 }
 
 function toggleApresiasiDukungan(payload) {
-  const session = requireSession_(payload && payload.sessionToken, ['resident', 'admin', 'super_admin']);
+  const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
   const id = String(payload.id || '').trim();
   const exists = getSheet_(SHEET_APRESIASI) && getSheetData_(SHEET_APRESIASI).some(function (row) { return String(row.ID) === id && String(row.Status || 'Aktif') === 'Aktif'; });
   if (!exists) return { success: false, message: 'Apresiasi ini sudah tidak ada.' };
@@ -5875,7 +6191,7 @@ function applyDataRetention_() {
   const kp = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_KEPUASAN);
   if (kp && kp.getLastRow() > 1) {
     const v = kp.getDataRange().getValues(); const h = v[0].map(String);
-    const uc = h.indexOf('Username'), tc = h.indexOf('Timestamp');
+    const uc = h.indexOf('Username'), tc = h.findIndex(function (name) { return name.toLowerCase() === 'timestamp'; });
     if (uc >= 0 && tc >= 0) for (let i = 1; i < v.length && report.kepuasan < RETENTION_MAX_ROWS_PER_RUN; i++) {
       if (v[i][uc] && notificationDate_(v[i][tc]) && notificationDate_(v[i][tc]) < cutoff(RETENTION_DAYS.kepuasanUser)) { kp.getRange(i + 1, uc + 1).setValue(''); report.kepuasan++; }
     }
@@ -5939,7 +6255,7 @@ function buildAgendaReminderMessage_(events, dateKey) {
     return { title: 'Besok: ' + ev.title, body: formatAgendaDateForPush_(dateKey, ev.startTime) + (ev.location ? ' · ' + ev.location : '') + '. Ketuk untuk melihat kalender.' };
   }
   const list = events.slice(0, 3).map(function (ev) { return ev.title + (ev.startTime ? ' (' + ev.startTime + ')' : ''); }).join(', ');
-  return { title: 'Besok ada ' + events.length + ' agenda Tower 2', body: list + (events.length > 3 ? ', dan lainnya' : '') + '.' };
+  return { title: 'Besok ada ' + events.length + ' agenda', body: list + (events.length > 3 ? ', dan lainnya' : '') + '.' };
 }
 
 function kirimPengingatAgendaHarian(e) {

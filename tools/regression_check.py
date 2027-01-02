@@ -85,7 +85,7 @@ ok(src.count('withScriptLock_') >= 20, f'lock tulis (ditemukan {src.count("withS
 ok('PIN_HASH_PEPPER' in src, 'pepper PIN (Script Properties)')
 ok('bumpSessionVersion_' in src, 'pencabutan sesi (authVersion)')
 ok('getPendingWork' in src and 'pendingWorkHTML' in js, 'Perlu Tindakan terpasang')
-ok('Manajemen User' in js, 'grup kartu pengelolaan terpasang')
+ok('Warga dan pengurus' in js, 'grup kartu pengelolaan terpasang')
 ok('Cegah CSV' in js, 'proteksi CSV formula injection')
 ok('safeHttpUrl' in js, 'safeHttpUrl untuk link dari Sheet')
 ok('escapeAttr(JSON.stringify(' in js, 'argumen handler inline memakai JSON.stringify+escapeAttr')

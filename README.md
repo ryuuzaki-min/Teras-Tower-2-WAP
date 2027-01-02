@@ -1,6 +1,6 @@
-# Teras Tower 2 — Aplikasi Android, iPhone & Web 
+# Teras WAP — Aplikasi Android, iPhone & Web 
 
-> Untuk penghuni, pengunjung, pengelola, dan siapa pun yang pernah berada di Tower 2 Wisma Atlet Pademangan. Aplikasi ini tidak terhubung langsung ke Tenant Relation WAP, hanya ke Paguyuban yang diwakili Koordinator Tower 2 WAP.
+> Untuk penghuni, pengunjung, pengelola, dan siapa pun yang pernah berada di Tower 1, 2, atau 3 Wisma Atlet Pademangan. Aplikasi ini tidak terhubung langsung ke Tenant Relation WAP, hanya ke Paguyuban warga WAP.
 
 Satu sumber kode untuk tiga cara pakai:
 
