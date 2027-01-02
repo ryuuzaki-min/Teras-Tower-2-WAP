@@ -6781,9 +6781,14 @@ function teruskanKeServerBaru_(body) {
 
 function emailSaya_() { return kecil_(Session.getEffectiveUser().getEmail()); }
 function berkasSpreadsheet_() { return DriveApp.getFileById(SpreadsheetApp.getActiveSpreadsheet().getId()); }
+// Untuk menu spreadsheet. getUi() gagal bila dipanggil dari web app, jadi fungsi menu tidak bisa dipanggil warga.
+// Email pengguna aktif tidak dipakai karena bisa kosong saat dijalankan dari menu.
 function pastikanPemilik_(name) {
-  requireTrustedBackgroundCall_(null, name);
-  if (!milikSendiri_(berkasSpreadsheet_())) throw new Error('Hanya pemilik spreadsheet ini yang bisa menjalankannya.');
+  try { SpreadsheetApp.getUi(); } catch (err) {
+    writeAuditLog_('PANGGILAN_DITOLAK', 'anonim', name, 'Fungsi menu dipanggil dari luar spreadsheet');
+    throw new Error('Jalankan dari menu Teras WAP di spreadsheet.');
+  }
+  if (!milikSendiri_(berkasSpreadsheet_())) throw new Error('Hanya pemilik spreadsheet ini yang bisa menjalankannya. Pastikan Chrome memakai akun pemilik.');
 }
 function sidikSheet_(sheet) {
   const values = sheet.getDataRange().getValues();

@@ -111,8 +111,13 @@ test('masih ada foto KTP: ditolak; email salah atau sama: ditolak; bukan dari pe
   a.ctx.lembar_('BerkasWarga', ['KegiatanID', 'Username', 'Jenis', 'FileId', 'Diunggah']).appendRow(['k', 'sari', 'KTP', 'x', '']);
   assert.throws(function () { a.ctx.siapkanPindah_(BARU); }, /KTP/); assert.strictEqual(a.props.PINDAH_STATUS, undefined);
   a.setActiveEmail(''); ['menuCadangkan', 'menuSiapkanPindah', 'menuTerimaPindah', 'menuSelesaikanPindah', 'menuBatalkanPindah', 'lanjutkanPindahanFoto'].forEach(function (f) {
-    assert.throws(function () { a.ctx[f](); }, /hanya dapat dijalankan/, f); assert.strictEqual(d.post(a, f, []).error, 'Fungsi tidak dikenal.');
+    assert.throws(function () { a.ctx[f](); }, /hanya dapat dijalankan|menu Teras WAP/, f); assert.strictEqual(d.post(a, f, []).error, 'Fungsi tidak dikenal.');
   });
+});
+test('menu: pemilik bisa menjalankan walau email pengguna aktif kosong', function () {
+  const a = dunia().lama; const pesan = []; a.setActiveEmail('');
+  a.ctx.SpreadsheetApp.getUi = function () { return { ButtonSet: { OK: 1 }, alert: function (j, isi) { pesan.push(isi); } }; };
+  a.ctx.menuCadangkan(); assert.ok(/tersimpan/.test(pesan[0]), pesan[0]);
 });
 test('foto banyak: dilanjutkan pemicu tanpa menyalin ulang', function () {
   const d = dunia(), a = d.lama; a.ctx.siapkanPindah_(BARU); const b = d.salin();
