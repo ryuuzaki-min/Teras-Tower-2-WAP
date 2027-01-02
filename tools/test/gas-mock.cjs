@@ -100,17 +100,48 @@ function createContext(options) {
     const res = (options.http || function () { return { code: 200, body: '{}' }; })(url, params);
     return { getResponseCode: function () { return res.code; }, getContentText: function () { return res.body; }, getAllHeaders: function () { return res.headers || {}; } };
   } };
-  // Tiruan Drive: files[id] = { data, mime, trashed, deleted }.
-  const drive = { files: {}, deleteCode: 204 };
+  // Tiruan Drive dengan pemilik dan pembagian akses. Beberapa konteks boleh berbagi satu Drive (options.drive)
+  // dengan email berbeda (options.email), untuk menguji pindah akun.
+  const email = options.email || 'pemilik@contoh.id', ssId = options.ssId || 'spreadsheet-utama-00000000000';
+  const drive = options.drive || { files: {}, folders: {}, deleteCode: 204, n: 0 };
+  const newId = function (kind) { return kind + '-' + String(++drive.n).padStart(24, '0'); };
+  const bisaBaca = function (f) { const d = f.parent && drive.folders[f.parent]; return f.owner === email || f.publik || (f.viewers || []).indexOf(email) >= 0 || !!d && d.viewers.indexOf(email) >= 0; };
+  const iter = function (list) { let i = 0; return { hasNext: function () { return i < list.length; }, next: function () { return list[i++]; } }; };
+  const akses = function (f, api) {
+    api.getOwner = function () { return { getEmail: function () { return f.owner; } }; };
+    api.addViewer = function (e) { if (f.owner !== email) throw new Error('bukan pemilik'); if (f.viewers.indexOf(e) < 0) f.viewers.push(e); return api; };
+    api.removeViewer = function (e) { if (f.viewers.indexOf(e) >= 0) f.viewers.splice(f.viewers.indexOf(e), 1); return api; };
+    api.getName = function () { return f.name; };
+    return api;
+  };
+  const folderOf = function (id) {
+    const d = drive.folders[id];
+    if (!d || (d.owner !== email && d.viewers.indexOf(email) < 0)) throw new Error('Folder tidak ada');
+    return akses(d, { getId: function () { return id; }, createFile: function (blob) { return simpan({ data: blob.data, mime: blob.mime, name: blob.name, parent: id }); } });
+  };
+  const simpan = function (f) { const id = newId('file'); drive.files[id] = Object.assign({ owner: email, viewers: [], trashed: false, deleted: false }, f); return fileOf(id); };
   const fileOf = function (id) {
     const f = drive.files[id];
-    if (!f || f.deleted) throw new Error('File tidak ada');
-    return { getId: function () { return id; }, getUrl: function () { return 'https://drive.google.com/file/d/' + id; }, setTrashed: function (v) { f.trashed = v; },
-      getBlob: function () { return { getContentType: function () { return f.mime; }, getBytes: function () { return f.data; } }; } };
+    if (!f || f.deleted || !bisaBaca(f)) throw new Error('File tidak ada');
+    return akses(f, { getId: function () { return id; }, getUrl: function () { return 'https://drive.google.com/file/d/' + id + '/view?usp=drivesdk'; }, setTrashed: function (v) { f.trashed = v; },
+      getParents: function () { return iter(f.parent ? [folderOf(f.parent)] : []); },
+      setSharing: function () { f.publik = true; },
+      makeCopy: function (name, folder) {
+        const salin = { data: f.data, mime: f.mime, name: name, parent: folder && folder.getId() };
+        if (f.sheets) { salin.sheets = {}; Object.keys(f.sheets).forEach(function (n) { salin.sheets[n] = makeSheet(n, f.sheets[n].data); }); if (options.rusakSalinan) options.rusakSalinan(salin.sheets); }
+        return simpan(salin);
+      },
+      getBlob: function () { return { getContentType: function () { return f.mime; }, getBytes: function () { return f.data; }, getDataAsString: function () { return String(f.data); } }; } });
   };
-  const folder = { getId: function () { return 'folder-1'; }, createFile: function (blob) {
-    const id = 'file-' + crypto.randomUUID(); drive.files[id] = { data: blob.data, mime: blob.mime, name: blob.name, trashed: false, deleted: false }; return fileOf(id);
-  } };
+  drive.files[ssId] = drive.files[ssId] || { owner: email, viewers: [], name: 'Spreadsheet', sheets: sheets };
+  const buku = function (id, isi) { return {
+    getId: function () { return id; },
+    getSheetByName: function (n) { return isi[n] || null; },
+    getSheets: function () { return Object.keys(isi).map(function (n) { return isi[n]; }); },
+    insertSheet: function (n) { isi[n] = makeSheet(n, []); return isi[n]; },
+    deleteSheet: function (sheet) { delete isi[sheet.getName()]; },
+    getSpreadsheetTimeZone: function () { return 'Asia/Jakarta'; }
+  }; };
   const driveHttp = function (url, params) {
     const m = /googleapis\.com\/drive\/v3\/files\/([^?]+)/.exec(url);
     if (!m || !params || params.method !== 'delete') return null;
@@ -118,7 +149,13 @@ function createContext(options) {
     return { getResponseCode: function () { return drive.deleteCode; }, getContentText: function () { return ''; } };
   };
   const ctx = {
-    DriveApp: { getFolderById: function () { return folder; }, getFoldersByName: function () { return { hasNext: function () { return false; } }; }, createFolder: function () { return folder; }, getFileById: fileOf },
+    DriveApp: {
+      Access: { ANYONE_WITH_LINK: 1 }, Permission: { VIEW: 1 },
+      getFolderById: folderOf, getFileById: fileOf,
+      getFoldersByName: function (n) { return iter(Object.keys(drive.folders).filter(function (id) { const d = drive.folders[id]; return d.name === n && (d.owner === email || d.viewers.indexOf(email) >= 0); }).map(folderOf)); },
+      createFolder: function (n) { const id = newId('folder'); drive.folders[id] = { owner: email, viewers: [], name: n }; return folderOf(id); },
+      createFile: function (name, data, mime) { return simpan({ data: data, mime: mime, name: name }); }
+    },
     console: console, JSON: JSON, Math: Math, Date: FakeDate, Number: Number, String: String, Array: Array, Object: Object,
     RegExp: RegExp, Error: Error, Set: Set,
     CacheService: { getScriptCache: function () { return {
@@ -130,7 +167,9 @@ function createContext(options) {
     PropertiesService: { getScriptProperties: function () { return {
       getProperty: function (k) { return props[k] === undefined ? null : props[k]; },
       setProperties: function (o) { Object.keys(o).forEach(function (k) { props[k] = String(o[k]); }); },
-      setProperty: function (k, v) { props[k] = String(v); }
+      setProperty: function (k, v) { props[k] = String(v); },
+      getProperties: function () { return Object.assign({}, props); },
+      deleteProperty: function (k) { delete props[k]; }
     }; } },
     LockService: { getScriptLock: function () { return {
       waitLock: function () { if (lockHeld) throw new Error('nested lock (deadlock in real Apps Script)'); lockHeld++; },
@@ -174,27 +213,22 @@ function createContext(options) {
       deleteTrigger: function (t) { triggers.splice(triggers.indexOf(t), 1); },
       newTrigger: function (handler) {
         const spec = { handler: handler };
-        const builder = { timeBased: function () { return builder; }, everyDays: function (n) { spec.everyDays = n; return builder; },
+        const builder = { timeBased: function () { return builder; }, after: function (ms) { spec.after = ms; return builder; }, everyDays: function (n) { spec.everyDays = n; return builder; },
           atHour: function (h) { spec.atHour = h; return builder; }, inTimezone: function (tz) { spec.tz = tz; return builder; },
           create: function () { const uid = 'trg-' + (triggers.length + 1) + '-' + handler; const t = { spec: spec, getHandlerFunction: function () { return handler; }, getUniqueId: function () { return uid; } }; triggers.push(t); return t; } };
         return builder;
       }
     },
-    SpreadsheetApp: { getActiveSpreadsheet: function () { return {
-      getSheetByName: function (n) { return sheets[n] || null; },
-      getSheets: function () { return Object.keys(sheets).map(function (n) { return sheets[n]; }); },
-      insertSheet: function (n) { sheets[n] = makeSheet(n, []); return sheets[n]; },
-      getSpreadsheetTimeZone: function () { return 'Asia/Jakarta'; }
-    }; } },
+    SpreadsheetApp: { getActiveSpreadsheet: function () { return buku(ssId, sheets); }, openById: function (id) { fileOf(id); return buku(id, drive.files[id].sheets); } },
     Session: { getScriptTimeZone: function () { return 'Asia/Jakarta'; },
       // Default meniru menjalankan dari editor oleh pemilik; uji pengunjung web memakai options.activeEmail = ''.
-      getActiveUser: function () { const e = options.activeEmail === undefined ? 'pemilik@contoh.id' : options.activeEmail; return { getEmail: function () { return e; } }; },
-      getEffectiveUser: function () { return { getEmail: function () { return 'pemilik@contoh.id'; } }; } },
+      getActiveUser: function () { const e = options.activeEmail === undefined ? email : options.activeEmail; return { getEmail: function () { return e; } }; },
+      getEffectiveUser: function () { return { getEmail: function () { return email; } }; } },
     ContentService: {
       MimeType: { JSON: 'json' },
       createTextOutput: function (t) { return { text: t, setMimeType: function () { return this; }, getContent: function () { return t; } }; }
     },
-    HtmlService: {}
+    HtmlService: { createHtmlOutput: function (t) { return { html: t, setTitle: function () { return this; } }; } }
   };
   ctx.globalThis = ctx;
   vm.createContext(ctx);

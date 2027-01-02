@@ -77,7 +77,7 @@ test('akun Ketua dihapus: hak verifikasi ikut hilang', function () {
 const ISO = '2027-01-10';
 function kegiatan(e, extra) { return e.call('buatKegiatanBerkas', 'bos', Object.assign({ judul: 'Pendataan parkir', tujuan: 'Mendata pemilik kendaraan untuk kartu parkir', perlu: ['KTP'], tower: '2', batas: ISO, simpanHari: 14, petugas: 'petugas' }, extra)); }
 const idOf = function (e) { return e.ctx.getKegiatanBerkas(e.t('bos')).items[0].id; };
-const berkasCount = function (e) { return Object.values(e.drive.files).filter(function (f) { return !f.deleted && !f.trashed; }).length; };
+const berkasCount = function (e) { return Object.values(e.drive.files).filter(function (f) { return !f.sheets && !f.deleted && !f.trashed; }).length; };
 
 test('hanya Super Admin membuat kegiatan, dengan batas waktu yang wajar', function () {
   const e = env();
@@ -133,5 +133,26 @@ test('Drive API menolak: file masuk Sampah; hapus sendiri, tutup kegiatan, dan h
   assert.ok(e.call('deleteMyAccount', 'pemilik', { konfirmasi: 'HAPUS', pin: PIN }).success); assert.strictEqual(berkasCount(e), 1);
   assert.ok(e.call('tutupKegiatanBerkas', 'bos', { id: id }).success); assert.strictEqual(berkasCount(e), 0);
   assert.strictEqual(e.ctx.getKegiatanBerkas(e.t('lain')).items.length, 0);
+});
+test('Ketua terlindung: Admin Data Warga tidak bisa mereset PIN, mengubah, atau menghapusnya', function () {
+  const e = siap();
+  assert.strictEqual(e.call('resetPin', 'admin2', { username: 'ketua' }).success, false);
+  assert.strictEqual(e.call('deleteWarga', 'admin2', { username: 'ketua' }).success, false);
+  assert.strictEqual(e.call('updateWargaByAdmin', 'admin2', { username: 'ketua', nama: 'X', statusWisma: 'Penghuni BAST', tower: '2', lantai: '10', unit: '1001' }).success, false);
+  assert.ok(e.call('resetPin', 'admin2', { username: 'lain' }).success);
+  assert.ok(e.call('resetPin', 'bos', { username: 'ketua' }).success);
+});
+test('PIN direset pengurus: foto KTP warga itu dihapus dulu', function () {
+  const e = env(); kegiatan(e); const id = idOf(e);
+  e.call('unggahBerkas', 'pemilik', { id: id, jenis: 'KTP', file: FOTO, setuju: true }); e.call('unggahBerkas', 'lain', { id: id, jenis: 'KTP', file: FOTO, setuju: true });
+  assert.ok(e.call('resetPin', 'admin2', { username: 'pemilik' }).success);
+  assert.strictEqual(berkasCount(e), 1);
+});
+test('unggah ke Drive terjadi di luar kunci; gagal mencatat tidak meninggalkan file', function () {
+  const e = env(); kegiatan(e); const id = idOf(e), t = e.t('pemilik'), lock = e.ctx.LockService.getScriptLock;
+  e.ctx.LockService.getScriptLock = function () { return { waitLock: function () { throw new Error('sibuk'); }, releaseLock: function () {} }; };
+  const r = e.ctx.unggahBerkas({ sessionToken: t, id: id, jenis: 'KTP', file: FOTO, setuju: true });
+  e.ctx.LockService.getScriptLock = lock;
+  assert.strictEqual(r.success, false); assert.strictEqual(berkasCount(e), 0);
 });
 console.log(passed + ' uji verifikasi dan berkas lulus');

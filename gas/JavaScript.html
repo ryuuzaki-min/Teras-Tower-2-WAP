@@ -1052,7 +1052,7 @@
   function getCopyrightFooter() {
     const v = getDisplayVersion();
     return (currentPage === 'beranda' ? '<p class="scope-note scope-note-footer">Untuk Tower 1, 2, dan 3 · Tidak terhubung langsung ke Tenant Relation WAP</p>' : '') +
-      '<div class="copyright-footer"><span>© 2026 Capt.Rea · <a class="footer-link" href="' + PRIVACY_POLICY_URL + '" target="_blank" rel="noopener">Privasi</a></span><span class="version-pill" title="Versi ' + escapeAttr(v.kind) + '">' +
+      '<div class="copyright-footer"><span>© ' + new Date().getFullYear() + ' Capt.Rea · <a class="footer-link" href="' + PRIVACY_POLICY_URL + '" target="_blank" rel="noopener">Privasi</a></span><span class="version-pill" title="Versi ' + escapeAttr(v.kind) + '">' +
       '<span class="version-pill-kind">' + escapeHtml(v.kind) + '</span>v' + escapeHtml(v.text) + '</span></div>';
   }
 
@@ -2768,7 +2768,8 @@
         '<span class="beranda-card-icon" aria-hidden="true">' + icon + '</span><span class="beranda-card-title">' + title + (badgeKey ? notificationBadge(badgeKey) : '') + '</span></button>';
     }
     const groups = [
-      { label: 'Warga dan pengurus', cards: card('kelolaWarga', ic('users'), 'Kelola Warga', 'warga') + card('kelolaAdmin', ic('user-cog'), 'Kelola Admin', 'admin') },
+      { label: 'Warga dan pengurus', cards: card('kelolaWarga', ic('users'), 'Kelola Warga', 'warga') + card('kelolaAdmin', ic('user-cog'), 'Kelola Admin', 'admin') +
+          (currentUser.isSuperAdmin ? card('verifikasi', ic('shield-check'), 'Verifikasi Hunian') + card('berkas', ic('file-text'), 'Berkas Kegiatan') : '') },
       { label: 'Aspirasi dan informasi', cards: card('admin', ic('shield-check'), 'Kelola Aspirasi', 'aspirasi') + card('kelolaKepuasan', ic('star'), 'Kelola Kepuasan', 'kepuasan') +
           card('kelolaAgenda', ic('calendar-days'), 'Kelola Agenda') + card('kelolaPengumuman', ic('megaphone'), 'Kirim Pengumuman') },
       { label: 'Kontak dan Jelajah', cards: card('kelolaNomorPenting', ic('book-user'), 'Nomor Penting', 'nomorPenting') + card('kelolaNomorDarurat', ic('siren'), 'Nomor Darurat', 'nomorDarurat') +

@@ -24,7 +24,7 @@ Yang berubah di backend:
 | Sheet `SesiAplikasi` (tersembunyi) dibuat otomatis | Sesi "Ingat saya" bertahan 30 hari sejak terakhir dipakai. Isinya hanya hash token. Jangan disunting. |
 | Tanpa "Ingat saya" | Sesi 6 jam, seperti sebelumnya. |
 | Reset PIN / cabut admin | Tetap langsung mengakhiri semua sesi akun itu. |
-| Registrasi & lupa PIN maks. 30/jam | Mencegah pembuatan akun massal. |
+| Registrasi maks. 200/jam, lupa PIN maks. 100/jam | Mencegah pembuatan akun massal. |
 | SystemConfig `RegistrasiDibuka` = `false` | Menutup pendaftaran akun baru. Kosong = dibuka. |
 | SystemConfig `ApkVersiTerbaru`, `ApkTautanUnduh` | Memunculkan pemberitahuan "Versi baru tersedia" di APK lama. |
 | `doPost` + `getBootstrap` | Pintu untuk aplikasi. Hanya 70 fungsi di `TT2_API_NAMES` yang bisa dipanggil. |
@@ -429,3 +429,35 @@ Ubah hak lewat aplikasi, bukan langsung di sheet. Perubahan langsung di sheet be
 Uji `node tools/test/akses.test.cjs` mencoba semua fungsi dengan akun yang tidak berhak.
 
 Ikon: [Lucide](https://lucide.dev), lisensi ISC.
+
+
+## Memasang v2.1.0 di akun yang sekarang
+
+1. Google Drive: buat salinan spreadsheet. Di akun lama menu cadangan belum ada sebelum v2.1 terpasang.
+2. Editor Apps Script: ganti isi keempat berkas dengan isi folder `gas/`, lalu simpan.
+3. **Sebelum menerapkan**, muat ulang spreadsheet dan jalankan menu **Teras WAP > Cadangkan data** sekali. Google meminta
+   izin tambahan (menu spreadsheet). Kalau izin ini dilewati, web app versi baru bisa berhenti dengan pesan "perlu otorisasi".
+4. Terapkan > Kelola deployment > edit deployment utama > Versi baru. Alamat `/exec` tetap.
+5. Masuk sebagai warga dan admin untuk memeriksa. Bila bermasalah, pilih lagi versi sebelumnya di deployment yang sama.
+6. Baru sesudah itu perbarui GitHub dan terbitkan rilis.
+
+Kode tersimpan langsung dipakai pemicu harian (02.00 dan 17.00) walaupun belum diterapkan, jadi langkah 2 sampai 4
+sebaiknya selesai di hari yang sama.
+
+## Pindah ke email paguyuban
+
+Syarat: v2.1.0 sudah terpasang, semua kegiatan berkas KTP/KK sudah ditutup, dan dikerjakan dari peramban komputer.
+Aplikasi berhenti sejak langkah 1 sampai langkah 3, jadi pilih waktu sepi.
+
+1. Akun lama, di spreadsheet: **Teras WAP > 1. Siapkan pindah**, isi email paguyuban. Data dicadangkan otomatis.
+2. Akun paguyuban: buka tautan yang ditampilkan, pilih **Buat salinan**. Di salinan: **Teras WAP > 2. Terima pindahan**.
+   Isi salinan dicocokkan per sheet, lalu foto disalin (foto yang banyak dilanjutkan otomatis).
+3. Akun paguyuban: Ekstensi > Apps Script > Terapkan > Deployment baru > Aplikasi web, **Jalankan sebagai: Saya**,
+   akses **Siapa saja**. Salin alamat `/exec`.
+4. Akun lama: **Teras WAP > 3. Selesaikan pindah**, tempel alamat itu.
+5. Masukkan alamat baru ke `app.config.json`, lalu rilis seperti biasa.
+
+Warga tidak perlu mendaftar atau masuk ulang. Aplikasi versi lama tetap jalan karena server lama meneruskan permintaannya.
+**Jangan hapus akun, skrip, atau deployment lama** sampai hampir semua warga memakai v2.1 ke atas.
+Kalau macet sebelum langkah 4, jalankan **Batalkan pindah**. Bekuan yang terlupa dicairkan pemicu harian setelah 20 jam.
+Setelah yakin semuanya berjalan, hapus data warga di akun lama dan folder cadangannya.

@@ -61,7 +61,9 @@ const DRIVE_FOLDER_PROPERTY_BY_NAME = {
   'Teras Tower 2 - Bukti Pengaduan': 'FOLDER_EVIDENCE_ID',
   'Teras Tower 2 - Foto Tindak Lanjut': 'FOLDER_FOLLOWUP_ID',
   'Teras Tower 2 - Banners': 'FOLDER_BANNER_ID',
-  'Teras Tower 2 - Background Images': 'FOLDER_BACKGROUND_ID'
+  'Teras Tower 2 - Background Images': 'FOLDER_BACKGROUND_ID',
+  'Teras WAP - Berkas Kegiatan': 'FOLDER_BERKAS_ID',
+  'Teras WAP - Cadangan': 'FOLDER_CADANGAN_ID'
 };
 
 // ===================================================================
@@ -458,6 +460,7 @@ function accessForClient_(session) {
 
 // permission: kunci ADMIN_PERMISSIONS yang wajib dimiliki bila pemanggilnya Admin.
 function requireSession_(token, roles, permission) {
+  tolakBilaPindah_();
   if (!token) throw new Error('Sesi tidak ditemukan. Silakan login kembali.');
   const raw = CacheService.getScriptCache().get('session:' + String(token));
   let session = raw ? JSON.parse(raw) : loadPersistentSession_(token);
@@ -496,6 +499,7 @@ function logoutSession(token) {
 }
 
 function validateSession(token) {
+  tolakBilaPindah_(); // di luar try: pindahan bukan alasan mengeluarkan warga dari akunnya
   try {
     const session = requireSession_(token, SEMUA_PERAN);
     return { valid: true, username: session.username, role: session.role, akses: accessForClient_(session) };
@@ -638,6 +642,7 @@ let SCRIPT_LOCK_DEPTH_ = 0;
 function withScriptLock_(callback) {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
+  try { tolakBilaPindah_(); } catch (err) { lock.releaseLock(); throw err; }
   SCRIPT_LOCK_DEPTH_++;
   try { return callback(); } finally {
     SCRIPT_LOCK_DEPTH_--;
@@ -858,6 +863,7 @@ function getAppVersion_() {
 // ENTRY POINT
 // ===================================================================
 function doGet(e) {
+  if (statusPindah_()) return halamanPindah_();
   const template = HtmlService.createTemplateFromFile('Index');
   template.appInfo = getAppInfoData_();
   // v18: versi rilis GitHub terbaru ikut dikirim agar versi web tampil sama dengan APK.
@@ -897,6 +903,7 @@ const TT2_API_NAMES = [
   // v2.1: verifikasi hunian dan berkas kegiatan
   'getVerifikasiHunian', 'ajukanVerifikasi', 'putuskanBast', 'putuskanSerumah', 'setKetuaVerifikator',
   'getKegiatanBerkas', 'buatKegiatanBerkas', 'tutupKegiatanBerkas', 'unggahBerkas', 'hapusBerkasSaya', 'getPesertaBerkas', 'lihatBerkas',
+  'cekPindahan',
   'getApresiasi', 'submitApresiasi', 'deleteApresiasi', 'toggleApresiasiDukungan',
   'getPapanTindakLanjut', 'getPapanDetail', 'setAspirasiPublik', 'hideMyAspirasiFromPapan', 'toggleAspirasiDukungan',
   'getNotificationLog',
@@ -947,6 +954,9 @@ function doPost(e) {
   const name = String(request && request.fn || '');
   const fn = getApiFunction_(name);
   if (!fn) return jsonOutput_({ ok: false, error: 'Fungsi tidak dikenal.' });
+  const pindah = statusPindah_();
+  if (pindah === 'pindah') return teruskanKeServerBaru_(e.postData.contents);
+  if (pindah) return jsonOutput_({ ok: false, error: PESAN_BEKU });
   const args = Array.isArray(request.args) ? request.args : [];
   try {
     const result = fn.apply(null, args);
@@ -984,8 +994,9 @@ function getBootstrap() {
 //   Kosong / tidak ada / nilai lain = dibuka (perilaku lama).
 // • Batas global per jam memakai CacheService (bucket per jam, kedaluwarsa otomatis).
 // -------------------------------------------------------------------
-const REGISTER_MAX_PER_HOUR = 30;
-const FORGOT_PIN_MAX_PER_HOUR = 30;
+// v2.1: dinaikkan untuk peluncuran tiga tower (dulu 30).
+const REGISTER_MAX_PER_HOUR = 200;
+const FORGOT_PIN_MAX_PER_HOUR = 100;
 
 function isRegistrationOpen_() {
   const raw = getSystemConfig_().RegistrasiDibuka;
@@ -1006,6 +1017,7 @@ function countHourlyEvent_(name) {
 }
 
 function registerUser(payload) {
+  tolakBilaPindah_();
   try {
     const username = payload.username.trim().toLowerCase();
     const pin = payload.pin.trim();
@@ -1100,6 +1112,7 @@ function requestForgotPin(payload) {
 // AUTH: LOGIN
 // ===================================================================
 function loginWithPin(payload) {
+  tolakBilaPindah_();
   try {
     const username = payload.username.trim().toLowerCase();
     const pin = payload.pin.trim();
@@ -2215,6 +2228,7 @@ function updateWargaByAdminUnlocked_(payload) {
     const current = findWargaRow_(targetUsername);
     if (!current) return { success: false, message: 'User tidak ditemukan.' };
     if (!wargaInScope_(session, current)) return { success: false, message: 'Data warga ini di luar bidang atau tower Anda.' };
+    if (session.role !== 'super_admin' && adalahKetua_(current)) return { success: false, message: KETUA_TERLINDUNG };
     const tower = normalizeTower_(payload.tower) || wargaTower_(current) || TOWER_LEGACY;
     if (!accessCoversTower_(session.role, session.akses, tower)) return { success: false, message: 'Anda tidak memegang Tower ' + tower + '. Minta Super Admin memindahkannya.' };
     const normalizedFloorUnit = validateFloorUnit8O_(statusWisma, lantai, unit, tower);
@@ -2269,6 +2283,7 @@ function deleteWargaUnlocked_(payload) {
   }
   const targetRow = findWargaRow_(payload.username);
   if (targetRow && !wargaInScope_(session, targetRow)) return { success: false, message: 'Data warga ini di luar bidang atau tower Anda.' };
+  if (session.role !== 'super_admin' && adalahKetua_(targetRow)) return { success: false, message: KETUA_TERLINDUNG };
   try {
     const sheet = getSheet_(SHEET_WARGA);
     const values = sheet.getDataRange().getValues();
@@ -2348,6 +2363,7 @@ function resetPin(payload) {
   if (session.role === 'admin' && !targetAccess) {
     const targetRow = findWargaRow_(username);
     if (targetRow && !wargaInScope_(session, targetRow)) return { success: false, message: 'Data warga ini di luar bidang atau tower Anda.' };
+    if (adalahKetua_(targetRow)) return { success: false, message: KETUA_TERLINDUNG };
   }
   // v24: PIN baru tampil di layar pereset, jadi PIN akun pengurus hanya boleh direset Super Admin.
   if (session.role === 'admin' && isAdminUsername_(username)) {
@@ -2363,7 +2379,9 @@ function resetPin(payload) {
       if (!found) return { success: false, message: 'Username tidak ditemukan.' };
       completePendingResetRequests_(username, adminUsername);
       bumpSessionVersion_(username);
-      writeAuditLog_('RESET_PIN', adminUsername, username, 'PIN diganti; sesi sebelumnya dicabut');
+      const berkasDihapus = hapusBerkasPengguna_(username);
+      if (berkasDihapus) queuePush_({ usernames: [username] }, { title: 'PIN Anda direset', body: 'Foto KTP/KK yang pernah diunggah dihapus demi keamanan. Unggah lagi bila masih diperlukan.', page: 'berkas' });
+      writeAuditLog_('RESET_PIN', adminUsername, username, 'PIN diganti; sesi sebelumnya dicabut' + (berkasDihapus ? '; ' + berkasDihapus + ' berkas dihapus' : ''));
       invalidateAdminNotificationCaches_();
       return { success: true, pin: newPin, message: 'PIN baru: ' + newPin };
     });
@@ -2661,7 +2679,9 @@ function markAllNotificationsSeen(sessionToken) {
 }
 function getResidentNotificationSummary(sessionToken) {
   const session = requireSession_(sessionToken, ['resident']);
-  const username = session.username;
+  return getCachedJson_('notif-warga:' + String(session.username).toLowerCase(), function () { return hitungNotifikasiWarga_(session.username); }, 180);
+}
+function hitungNotifikasiWarga_(username) {
   const lastSeen = getNotificationLastSeen_(username, 'residentAspirasi');
   if (lastSeen === null) {
     setNotificationLastSeen_(username, 'residentAspirasi');
@@ -2704,6 +2724,7 @@ function getMyAppFeedback(sessionToken) {
 function markResidentNotificationSeen(sessionToken) {
   const session = requireSession_(sessionToken, ['resident']);
   setNotificationLastSeen_(session.username, 'residentAspirasi');
+  invalidateSmallSheetCache_(['notif-warga:' + String(session.username).toLowerCase()]);
   return { success: true };
 }
 
@@ -2755,14 +2776,14 @@ function isAdminUsername_(username) {
 const SMALL_SHEET_CACHE_SECONDS = 60;
 const SMALL_SHEET_CACHE_PREFIX = 'sheetcache:v2:';
 
-function getCachedJson_(key, producer) {
+function getCachedJson_(key, producer, seconds) {
   const cache = CacheService.getScriptCache();
   const raw = cache.get(SMALL_SHEET_CACHE_PREFIX + key);
   if (raw) { try { return JSON.parse(raw); } catch (ignore) {} }
   const value = producer();
   try {
     const json = JSON.stringify(value);
-    if (json.length < 90000) cache.put(SMALL_SHEET_CACHE_PREFIX + key, json, SMALL_SHEET_CACHE_SECONDS);
+    if (json.length < 90000) cache.put(SMALL_SHEET_CACHE_PREFIX + key, json, seconds || SMALL_SHEET_CACHE_SECONDS);
   } catch (ignore) {}
   return value;
 }
@@ -2905,12 +2926,18 @@ function getManagedDriveFolder_(folderName) {
   if (storedId) {
     try { return DriveApp.getFolderById(storedId); } catch (err) { props.deleteProperty(propertyKey); }
   }
+  // Folder bernama sama yang dibagikan orang lain tidak boleh terpakai.
   const existing = DriveApp.getFoldersByName(folderName);
-  const folder = existing.hasNext() ? existing.next() : DriveApp.createFolder(folderName);
+  let folder = null;
+  while (!folder && existing.hasNext()) { const candidate = existing.next(); if (milikSendiri_(candidate)) folder = candidate; }
+  if (!folder) folder = DriveApp.createFolder(folderName);
   if (propertyKey) props.setProperty(propertyKey, folder.getId());
   return folder;
 }
 
+function milikSendiri_(item) {
+  try { return kecil_(item.getOwner().getEmail()) === kecil_(Session.getEffectiveUser().getEmail()); } catch (err) { return false; }
+}
 function uploadFileToDrive_(fileObj, id, folderName) {
   const folder = getManagedDriveFolder_(folderName);
   const decoded = Utilities.base64Decode(fileObj.base64);
@@ -3612,7 +3639,9 @@ function getKepuasanData_() {
   }
 }
 
-function getRekapKepuasan() {
+// Dipanggil di setiap bukaan Beranda: cukup dihitung ulang tiap 5 menit atau saat ada penilaian baru.
+function getRekapKepuasan() { return getCachedJson_('rekapKepuasan', hitungRekapKepuasan_, 300); }
+function hitungRekapKepuasan_() {
   const data = getKepuasanData_();
   const result = {};
   KATEGORI_KEPUASAN.forEach(function (kat) {
@@ -3655,6 +3684,7 @@ function submitKepuasan(payload) {
       if (alreadySubmitted) return { success: false, message: 'Anda sudah memberikan penilaian untuk ' + kategori + ' minggu ini. Silakan coba lagi minggu depan.' };
       const sheet = getSheet_(SHEET_KEPUASAN);
       sheet.appendRow([new Date(), sheetText_(session.username), sheetText_(kategori), skor, sheetText_(komentar)]);
+      invalidateSmallSheetCache_(['rekapKepuasan']);
       if (session.role !== 'resident') writeAuditLog_('UPDATE_KEPUASAN', session.username, kategori, 'Penilaian kepuasan diperbarui');
       return { success: true };
     });
@@ -4632,6 +4662,7 @@ function fillLegacyTower_() {
 
 function jalankanPembersihanAkunHarian(e) {
   requireTrustedBackgroundCall_(e, 'jalankanPembersihanAkunHarian');
+  if (statusPindah_()) return urusPindahanTertunda_();
   try {
     const report = runAccountCleanup_();
     console.log('Pembersihan akun: ' + JSON.stringify(report));
@@ -4640,7 +4671,7 @@ function jalankanPembersihanAkunHarian(e) {
     try { report.logNotifikasiDipangkas = withScriptLock_(pruneNotificationLog_); } catch (err) { writeApplicationError_('pruneNotificationLog_', err, 'sistem'); }
     try { report.idAspirasi = withScriptLock_(repairAspirasiIds_); } catch (err) { writeApplicationError_('repairAspirasiIds_', err, 'sistem'); }
     try { report.towerLama = withScriptLock_(fillLegacyTower_); } catch (err) { writeApplicationError_('fillLegacyTower_', err, 'sistem'); }
-    try { report.berkasKedaluwarsa = withScriptLock_(hapusBerkasKedaluwarsa_); } catch (err) { writeApplicationError_('hapusBerkasKedaluwarsa_', err, 'sistem'); }
+    try { report.berkasKedaluwarsa = hapusBerkasKedaluwarsa_(); } catch (err) { writeApplicationError_('hapusBerkasKedaluwarsa_', err, 'sistem'); }
     try { report.akunAdmin = checkAdminAccounts_(); } catch (err) { writeApplicationError_('checkAdminAccounts_', err, 'sistem'); }
     try { report.retensi = withScriptLock_(applyDataRetention_); } catch (err) { writeApplicationError_('applyDataRetention_', err, 'sistem'); }
     // v20: pasang pemicu pengingat agenda bila belum ada (tanpa perlu dijalankan dari editor).
@@ -6268,6 +6299,7 @@ function buildAgendaReminderMessage_(events, dateKey) {
 
 function kirimPengingatAgendaHarian(e) {
   requireTrustedBackgroundCall_(e, 'kirimPengingatAgendaHarian');
+  if (statusPindah_()) return { status: 'dilewati: data sudah atau sedang dipindahkan' };
   const props = PropertiesService.getScriptProperties();
   const todayKey = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd');
   const tomorrowKey = agendaUtcToKey_(agendaKeyToUtc_(todayKey) + 86400000);
@@ -6298,13 +6330,10 @@ const KOLOM_HUNIAN = ['BAST_Status', 'BAST_Oleh', 'BAST_Tanggal', 'Serumah_Induk
 const BAST_DIAJUKAN = 'Diajukan', BAST_SAH = 'Terverifikasi', BAST_DITOLAK = 'Ditolak';
 const SERUMAH_DIAJUKAN = 'Serumah diajukan', SERUMAH_SAH = 'Serumah';
 const SERUMAH_MAKS = 1;
+const KETUA_TERLINDUNG = 'Akun Ketua verifikator hanya bisa diubah Super Admin.';
 
 function kecil_(value) { return String(value == null ? '' : value).trim().toLowerCase(); }
-function wargaRows_() {
-  const sheet = getSheet_(SHEET_WARGA);
-  KOLOM_HUNIAN.forEach(function (header) { ensureSheetColumn_(sheet, header); });
-  return getSheetData_(SHEET_WARGA);
-}
+function wargaRows_() { return getSheetData_(SHEET_WARGA); }
 function cariWarga_(rows, username) {
   const name = kecil_(username);
   return name ? rows.find(function (row) { return kecil_(row.Username) === name; }) || null : null;
@@ -6490,8 +6519,9 @@ function lembar_(name, headers) {
   }
   return sheet;
 }
-function kegiatanRows_() { lembar_(SHEET_KEGIATAN, KEGIATAN_HEADERS); return getSheetData_(SHEET_KEGIATAN); }
-function berkasRows_() { lembar_(SHEET_BERKAS, BERKAS_HEADERS); return getSheetData_(SHEET_BERKAS); }
+// Membaca tidak pernah membuat sheet: dua pembacaan serentak bisa saling bertabrakan.
+function kegiatanRows_() { return getSheet_(SHEET_KEGIATAN) ? getSheetData_(SHEET_KEGIATAN) : []; }
+function berkasRows_() { return getSheet_(SHEET_BERKAS) ? getSheetData_(SHEET_BERKAS) : []; }
 function cariKegiatan_(id) { return kegiatanRows_().find(function (row) { return String(row.ID) === String(id); }) || null; }
 function waktu_(value) { return new Date(value).getTime(); }
 function tanggalIso_(value) { return value ? Utilities.formatDate(new Date(value), 'Asia/Jakarta', 'yyyy-MM-dd') : ''; }
@@ -6515,34 +6545,42 @@ function buangFile_(fileId) {
   catch (err) { writeApplicationError_('buangFile_', err, 'sistem'); return false; }
 }
 // Menghapus baris BerkasWarga yang cocok beserta filenya. Baris tetap ada bila file gagal dihapus.
-function hapusBerkas_(cocok) {
-  const sheet = getSheet_(SHEET_BERKAS);
-  if (!sheet) return 0;
-  const values = sheet.getDataRange().getValues();
-  const headers = values[0].map(String);
+function dalamKunci_(callback) { return SCRIPT_LOCK_DEPTH_ > 0 ? callback() : withScriptLock_(callback); }
+function hapusBerkas_(cocok, batasMs) {
+  const mulai = Date.now(), selesai = {};
   let jumlah = 0;
-  for (let i = values.length - 1; i >= 1; i--) {
-    const row = {};
-    headers.forEach(function (header, c) { row[header] = values[i][c]; });
-    if (cocok(row) && buangFile_(String(row.FileId))) { sheet.deleteRow(i + 1); jumlah++; }
-  }
+  // File dihapus di luar kunci (tiap file satu panggilan ke Google), baris dihapus sekaligus di dalam kunci.
+  berkasRows_().filter(cocok).some(function (row) {
+    if (buangFile_(String(row.FileId))) { selesai[String(row.FileId)] = true; jumlah++; }
+    return !!batasMs && Date.now() - mulai > batasMs;
+  });
+  if (!jumlah) return 0;
+  dalamKunci_(function () {
+    const sheet = getSheet_(SHEET_BERKAS);
+    const values = sheet.getDataRange().getValues();
+    const col = values[0].map(String).indexOf('FileId');
+    const sisa = values.slice(1).filter(function (row) { return !selesai[String(row[col])]; });
+    const dibuang = values.length - 1 - sisa.length;
+    if (sisa.length) sheet.getRange(2, 1, sisa.length, values[0].length).setValues(sisa);
+    if (dibuang) sheet.deleteRows(2 + sisa.length, dibuang);
+  });
   return jumlah;
 }
 function hapusBerkasPengguna_(username) {
   return hapusBerkas_(function (row) { return kecil_(row.Username) === kecil_(username); });
 }
 function hapusBerkasKedaluwarsa_() {
-  const sheet = getSheet_(SHEET_KEGIATAN);
-  if (!sheet) return 0;
-  const kegiatan = getSheetData_(SHEET_KEGIATAN);
   const habis = {};
-  kegiatan.forEach(function (row) { if (waktu_(row.HapusPada) <= Date.now()) habis[String(row.ID)] = true; });
-  const jumlah = hapusBerkas_(function (row) { return habis[String(row.KegiatanID)] === true; });
-  const sisa = {};
-  berkasRows_().forEach(function (row) { sisa[String(row.KegiatanID)] = true; });
-  const statusCol = ensureSheetColumn_(sheet, 'Status');
-  kegiatan.forEach(function (row, i) {
-    if (habis[String(row.ID)] && !sisa[String(row.ID)] && row.Status !== 'Dihapus') sheet.getRange(i + 2, statusCol).setValue('Dihapus');
+  kegiatanRows_().forEach(function (row) { if (row.Status !== 'Dihapus' && waktu_(row.HapusPada) <= Date.now()) habis[String(row.ID)] = true; });
+  if (!Object.keys(habis).length) return 0;
+  const jumlah = hapusBerkas_(function (row) { return habis[String(row.KegiatanID)] === true; }, 120000);
+  dalamKunci_(function () {
+    const sheet = getSheet_(SHEET_KEGIATAN), sisa = {};
+    berkasRows_().forEach(function (row) { sisa[String(row.KegiatanID)] = true; });
+    const statusCol = ensureSheetColumn_(sheet, 'Status');
+    kegiatanRows_().forEach(function (row, i) {
+      if (habis[String(row.ID)] && !sisa[String(row.ID)]) sheet.getRange(i + 2, statusCol).setValue('Dihapus');
+    });
   });
   return jumlah;
 }
@@ -6600,44 +6638,56 @@ function buatKegiatanBerkas(payload) {
 
 function tutupKegiatanBerkas(payload) {
   const session = requireSession_(payload && payload.sessionToken, ['super_admin']);
-  return withScriptLock_(function () {
-    const index = kegiatanRows_().findIndex(function (row) { return String(row.ID) === String(payload.id); });
-    if (index < 0) return { success: false, message: 'Kegiatan tidak ditemukan.' };
-    // Menutup lebih awal sekaligus menghapus semua berkasnya.
-    hapusBerkas_(function (row) { return String(row.KegiatanID) === String(payload.id); });
+  const id = String(payload.id || '');
+  // Ditandai habis dulu: sejak saat itu tidak ada yang bisa membuka berkasnya, lalu file dihapus.
+  const ada = withScriptLock_(function () {
+    const index = kegiatanRows_().findIndex(function (row) { return String(row.ID) === id; });
+    if (index < 0) return false;
     const sheet = getSheet_(SHEET_KEGIATAN);
-    const sisa = berkasRows_().some(function (row) { return String(row.KegiatanID) === String(payload.id); });
     sheet.getRange(index + 2, ensureSheetColumn_(sheet, 'HapusPada')).setValue(new Date());
-    sheet.getRange(index + 2, ensureSheetColumn_(sheet, 'Status')).setValue(sisa ? 'Aktif' : 'Dihapus');
-    writeAuditLog_('TUTUP_KEGIATAN_BERKAS', session.username, payload.id, sisa ? 'ada berkas gagal dihapus' : 'berkas dihapus');
-    return { success: !sisa, message: sisa ? 'Sebagian berkas gagal dihapus. Akan dicoba lagi otomatis.' : 'Kegiatan ditutup dan berkasnya dihapus.' };
+    return true;
   });
+  if (!ada) return { success: false, message: 'Kegiatan tidak ditemukan.' };
+  hapusBerkasKedaluwarsa_();
+  const sisa = berkasRows_().filter(function (row) { return String(row.KegiatanID) === id; }).length;
+  writeAuditLog_('TUTUP_KEGIATAN_BERKAS', session.username, id, sisa ? sisa + ' berkas belum terhapus' : 'berkas dihapus');
+  return { success: true, message: sisa ? 'Kegiatan ditutup. ' + sisa + ' berkas sisanya dihapus otomatis malam ini dan sudah tidak bisa dibuka.' : 'Kegiatan ditutup dan berkasnya dihapus.' };
 }
 
+function periksaUnggah_(session, id, jenis) {
+  const kegiatan = cariKegiatan_(id);
+  if (!kegiatan || !kegiatanHidup_(kegiatan) || !kegiatanTerbuka_(kegiatan)) throw new Error('Kegiatan ini sudah ditutup.');
+  const me = findWargaRow_(session.username);
+  if (!me || !isProfileCompleteValue_(me.ProfileComplete)) throw new Error('Lengkapi Profil dulu.');
+  if (kegiatan.Tower && normalizeTower_(kegiatan.Tower) !== wargaTower_(me)) throw new Error('Kegiatan ini untuk ' + kegiatan.Tower + '.');
+  if (String(kegiatan.Perlu).split(', ').indexOf(jenis) < 0) throw new Error('Berkas ini tidak diminta.');
+  return kegiatan;
+}
 function unggahBerkas(payload) {
   const session = requireSession_(payload && payload.sessionToken, SEMUA_PERAN);
+  let fileId = '';
   try {
     if (payload.setuju !== true) return { success: false, message: 'Centang persetujuan dulu.' };
     validateFilePayload_(payload.file, true);
     const jenis = String(payload.jenis || '');
-    return withScriptLock_(function () {
-      const kegiatan = cariKegiatan_(payload.id);
-      if (!kegiatan || !kegiatanHidup_(kegiatan) || !kegiatanTerbuka_(kegiatan)) return { success: false, message: 'Kegiatan ini sudah ditutup.' };
-      const me = findWargaRow_(session.username);
-      if (!me || !isProfileCompleteValue_(me.ProfileComplete)) return { success: false, message: 'Lengkapi Profil dulu.' };
-      if (kegiatan.Tower && normalizeTower_(kegiatan.Tower) !== wargaTower_(me)) return { success: false, message: 'Kegiatan ini untuk ' + kegiatan.Tower + '.' };
-      if (String(kegiatan.Perlu).split(', ').indexOf(jenis) < 0) return { success: false, message: 'Berkas ini tidak diminta.' };
-      berkasRows_();
-      hapusBerkas_(function (row) { return String(row.KegiatanID) === String(kegiatan.ID) && kecil_(row.Username) === kecil_(session.username) && row.Jenis === jenis; });
-      const ext = { 'image/png': '.png', 'image/webp': '.webp' }[String(payload.file.mimeType).toLowerCase()] || '.jpg';
-      const blob = Utilities.newBlob(Utilities.base64Decode(payload.file.base64), payload.file.mimeType, Utilities.getUuid() + ext);
-      const file = getManagedDriveFolder_(BERKAS_FOLDER).createFile(blob);
-      getSheet_(SHEET_BERKAS).appendRow([String(kegiatan.ID), sheetText_(session.username), jenis, file.getId(), new Date()]);
-      writeAuditLog_('UNGGAH_BERKAS', session.username, kegiatan.ID, jenis);
-      return { success: true, message: jenis + ' tersimpan. Terhapus otomatis ' + tanggalIso_(kegiatan.HapusPada) + '.' };
+    periksaUnggah_(session, payload.id, jenis);
+    const ext = { 'image/png': '.png', 'image/webp': '.webp' }[String(payload.file.mimeType).toLowerCase()] || '.jpg';
+    // Unggah ke Drive di luar kunci: butuh beberapa detik dan tidak boleh menahan warga lain.
+    fileId = getManagedDriveFolder_(BERKAS_FOLDER).createFile(Utilities.newBlob(Utilities.base64Decode(payload.file.base64), payload.file.mimeType, Utilities.getUuid() + ext)).getId();
+    const lama = {};
+    const kegiatan = withScriptLock_(function () {
+      const row = periksaUnggah_(session, payload.id, jenis);
+      const sheet = lembar_(SHEET_BERKAS, BERKAS_HEADERS);
+      berkasRows_().forEach(function (b) { if (String(b.KegiatanID) === String(row.ID) && kecil_(b.Username) === kecil_(session.username) && b.Jenis === jenis) lama[String(b.FileId)] = true; });
+      sheet.appendRow([String(row.ID), sheetText_(session.username), jenis, sheetText_(fileId), new Date()]);
+      writeAuditLog_('UNGGAH_BERKAS', session.username, row.ID, jenis);
+      return row;
     });
+    fileId = '';
+    if (Object.keys(lama).length) hapusBerkas_(function (b) { return lama[String(b.FileId)] === true; });
+    return { success: true, message: jenis + ' tersimpan. Terhapus otomatis ' + tanggalIso_(kegiatan.HapusPada) + '.' };
   } catch (err) {
-    writeApplicationError_('unggahBerkas', err, session.username);
+    if (fileId) buangFile_(fileId);
     return { success: false, message: err.message };
   }
 }
@@ -6681,4 +6731,320 @@ function lihatBerkas(payload) {
     });
   }
   return { success: true, mimeType: String(blob.getContentType()), base64: Utilities.base64Encode(blob.getBytes()) };
+}
+
+// ===================================================================
+// v2.1: PINDAH KE EMAIL BARU
+// -------------------------------------------------------------------
+// Dijalankan dari menu "Teras WAP" di spreadsheet (peramban komputer):
+//   Akun lama: 1. Siapkan pindah (isi email baru). Aplikasi dibekukan sebentar.
+//   Akun baru: buka spreadsheet yang dibagikan, File > Buat salinan, lalu di salinan
+//              2. Terima pindahan. Kemudian Terapkan > Deployment baru (Aplikasi web).
+//   Akun lama: 3. Selesaikan pindah (tempel alamat web app baru).
+// Sesudah langkah 3 server lama hanya meneruskan permintaan, jadi aplikasi yang sudah terpasang
+// tetap jalan tanpa pasang ulang, dan aplikasi versi 2.1 ke atas langsung beralih sendiri.
+// PIN dan sesi tetap berlaku karena kunci rahasianya ikut dipindahkan. Kunci itu lewat satu file
+// Drive yang hanya dibagikan ke email baru dan dihapus begitu langkah 3 selesai atau dibatalkan.
+// Langkah 3 hanya diterima bila server baru membuktikan memegang kunci yang sama.
+// ===================================================================
+const PESAN_BEKU = 'Data Teras WAP sedang dipindahkan ke akun pengurus. Coba lagi beberapa menit lagi.';
+const SHEET_PINDAHAN = 'Pindahan';
+const SHEET_PETA_FOTO = 'PetaFoto';
+const CADANGAN_FOLDER = 'Teras WAP - Cadangan';
+const LOG_SHEETS = ['AuditLog', 'ErrorLog', 'LogNotifikasi'];
+const URL_WEBAPP_POLA = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
+const FOTO_POLA = /(https:\/\/(?:drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&)?id=)|lh3\.googleusercontent\.com\/d\/))([-\w]{20,})/g;
+const FOTO_BUDGET_MS = 240000;
+const FOTO_HANDLER = 'lanjutkanPindahanFoto';
+const BEKU_MAKS_MS = 20 * 3600000;
+
+function propsScript_() { return PropertiesService.getScriptProperties(); }
+function statusPindah_() { return propsScript_().getProperty('PINDAH_STATUS') || ''; }
+function tolakBilaPindah_() { if (statusPindah_()) throw new Error(PESAN_BEKU); }
+function halamanPindah_() {
+  const url = statusPindah_() === 'pindah' ? propsScript_().getProperty('PINDAH_URL') : '';
+  return HtmlService.createHtmlOutput('<meta name="viewport" content="width=device-width, initial-scale=1"><div style="font:16px/1.5 sans-serif;padding:32px">' +
+    (URL_WEBAPP_POLA.test(url || '') ? '<p>Teras WAP sudah pindah alamat.</p><p><a target="_top" href="' + url + '">Buka Teras WAP</a></p>' : '<p>' + PESAN_BEKU + '</p>') + '</div>').setTitle('Teras WAP');
+}
+function teruskanKeServerBaru_(body) {
+  const url = propsScript_().getProperty('PINDAH_URL');
+  try {
+    const response = UrlFetchApp.fetch(url, { method: 'post', contentType: 'text/plain;charset=utf-8', payload: body, muteHttpExceptions: true, followRedirects: true });
+    const answer = JSON.parse(response.getContentText());
+    answer.pindahKe = url; // aplikasi versi baru menyimpan alamat ini dan tidak lewat sini lagi
+    return jsonOutput_(answer);
+  } catch (err) {
+    console.error('Penerusan gagal: ' + err.message);
+    return jsonOutput_({ ok: false, error: 'Server tidak dapat dihubungi. Coba lagi beberapa saat lagi.' });
+  }
+}
+
+function emailSaya_() { return kecil_(Session.getEffectiveUser().getEmail()); }
+function berkasSpreadsheet_() { return DriveApp.getFileById(SpreadsheetApp.getActiveSpreadsheet().getId()); }
+function pastikanPemilik_(name) {
+  requireTrustedBackgroundCall_(null, name);
+  if (!milikSendiri_(berkasSpreadsheet_())) throw new Error('Hanya pemilik spreadsheet ini yang bisa menjalankannya.');
+}
+function sidikSheet_(sheet) {
+  const values = sheet.getDataRange().getValues();
+  const text = JSON.stringify(values.map(function (row) { return row.map(function (cell) { return cell instanceof Date ? 'T' + cell.getTime() : cell; }); }));
+  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8);
+  return { baris: sheet.getLastRow(), sidik: bytes.map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('') };
+}
+function sidikData_(ss) {
+  const result = {};
+  ss.getSheets().forEach(function (sheet) { const name = sheet.getName(); if (name !== SHEET_PINDAHAN && name !== SHEET_PETA_FOTO) result[name] = sidikSheet_(sheet); });
+  return result;
+}
+function bandingkanSidik_(asal, hasil) {
+  const masalah = [];
+  Object.keys(asal).forEach(function (name) {
+    if (!hasil[name]) masalah.push(name + ': tidak ada');
+    else if (LOG_SHEETS.indexOf(name) >= 0) { if (hasil[name].baris < asal[name].baris) masalah.push(name + ': baris berkurang'); }
+    else if (hasil[name].sidik !== asal[name].sidik) masalah.push(name + ': isi berbeda (' + asal[name].baris + ' baris menjadi ' + hasil[name].baris + ')');
+  });
+  return masalah;
+}
+
+// Salinan penuh spreadsheet di folder pribadi, lalu dicocokkan isinya dengan yang asli.
+function cadangkanData_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const folder = getManagedDriveFolder_(CADANGAN_FOLDER);
+  const name = 'Cadangan Teras WAP ' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd HH.mm');
+  const asal = sidikData_(ss);
+  const file = berkasSpreadsheet_().makeCopy(name, folder);
+  const masalah = bandingkanSidik_(asal, sidikData_(SpreadsheetApp.openById(file.getId())));
+  if (masalah.length) throw new Error('Cadangan dibuat tetapi isinya belum sama: ' + masalah.join('; ') + '. Jalankan lagi.');
+  return { nama: name, id: file.getId(), sheet: Object.keys(asal).length, baris: Object.keys(asal).reduce(function (n, key) { return n + asal[key].baris; }, 0) };
+}
+
+function siapkanPindah_(emailInput) {
+  const email = kecil_(emailInput), props = propsScript_();
+  if (!/^[^\s@"'<>]+@[^\s@"'<>]+\.[a-z]{2,}$/.test(email)) throw new Error('Alamat email tidak valid.');
+  if (email === emailSaya_()) throw new Error('Email baru sama dengan email yang sekarang.');
+  if (statusPindah_()) throw new Error('Pindahan sudah berjalan. Batalkan dulu bila ingin mengulang.');
+  if (!props.getProperty(PROP_SUPER_ADMIN_PIN_HASH)) throw new Error('Ini salinan atau cadangan, bukan spreadsheet yang dipakai aplikasi.');
+  if (berkasRows_().length) throw new Error('Masih ada foto KTP/KK warga. Tutup dulu semua kegiatan berkas supaya foto itu tidak ikut tersalin.');
+  getPinHashPepper_();
+  const cadangan = cadangkanData_();
+  writeAuditLog_('SIAPKAN_PINDAH', emailSaya_(), email, cadangan.nama);
+  // Dibekukan di dalam kunci: menunggu tulisan yang sedang berjalan, lalu menolak yang baru.
+  withScriptLock_(function () { props.setProperty('PINDAH_STATUS', 'beku'); props.setProperty('PINDAH_MULAI', String(Date.now())); props.setProperty('PINDAH_EMAIL', email); });
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const rahasia = props.getProperties();
+    Object.keys(rahasia).forEach(function (key) { if (/^(PINDAH_|FOLDER_)/.test(key)) delete rahasia[key]; });
+    const paket = DriveApp.createFile('Teras WAP - paket pindahan (jangan dibagikan)', JSON.stringify({ versi: 1, asal: ss.getId(), email: email, props: rahasia, sidik: sidikData_(ss) }), 'application/json');
+    props.setProperty('PINDAH_PAKET', paket.getId());
+    let sheet = ss.getSheetByName(SHEET_PINDAHAN);
+    if (!sheet) sheet = ss.insertSheet(SHEET_PINDAHAN);
+    sheet.getRange(1, 1, 2, 2).setValues([['Paket', 'Asal'], [paket.getId(), ss.getId()]]);
+    try { sheet.hideSheet(); } catch (ignore) {}
+    paket.addViewer(email);
+    berkasSpreadsheet_().addViewer(email);
+    folderFoto_().forEach(function (folder) { folder.addViewer(email); });
+    return { email: email, cadangan: cadangan, url: 'https://docs.google.com/spreadsheets/d/' + ss.getId() + '/copy' };
+  } catch (err) { bersihkanPindahan_(true); throw err; }
+}
+function folderFoto_() {
+  return Object.keys(DRIVE_FOLDER_PROPERTY_BY_NAME).filter(function (name) { return name !== BERKAS_FOLDER && name !== CADANGAN_FOLDER; })
+    .map(function (name) { return propsScript_().getProperty(DRIVE_FOLDER_PROPERTY_BY_NAME[name]); }).filter(Boolean)
+    .map(function (id) { try { return DriveApp.getFolderById(id); } catch (err) { return null; } }).filter(Boolean);
+}
+// Menghapus paket rahasia dan mencabut akses email baru dari data lama.
+function bersihkanPindahan_(cairkan) {
+  const props = propsScript_(), email = props.getProperty('PINDAH_EMAIL'), paket = props.getProperty('PINDAH_PAKET');
+  const gagal = [];
+  const coba = function (label, action) { try { action(); } catch (err) { gagal.push(label + ': ' + err.message); } };
+  if (paket) {
+    coba('akses paket', function () { DriveApp.getFileById(paket).removeViewer(email); });
+    if (buangFile_(paket)) props.deleteProperty('PINDAH_PAKET'); else gagal.push('paket belum terhapus');
+  }
+  if (email) {
+    coba('akses spreadsheet', function () { berkasSpreadsheet_().removeViewer(email); });
+    folderFoto_().forEach(function (folder) { coba('akses folder foto', function () { folder.removeViewer(email); }); });
+  }
+  const ss = SpreadsheetApp.getActiveSpreadsheet(), sheet = ss.getSheetByName(SHEET_PINDAHAN);
+  if (sheet) coba('sheet Pindahan', function () { ss.deleteSheet(sheet); });
+  if (cairkan) ['PINDAH_STATUS', 'PINDAH_MULAI', 'PINDAH_URL'].forEach(function (key) { props.deleteProperty(key); });
+  return gagal;
+}
+function batalkanPindah_() {
+  const status = statusPindah_();
+  if (!status) throw new Error('Tidak ada pindahan yang berjalan.');
+  if (status === 'pindah') throw new Error('Pindahan sudah selesai. Data baru warga sudah masuk ke akun baru, jadi tidak bisa dibatalkan dari sini.');
+  const gagal = bersihkanPindahan_(true);
+  writeAuditLog_('BATALKAN_PINDAH', emailSaya_(), propsScript_().getProperty('PINDAH_EMAIL'), gagal.join('; '));
+  return gagal;
+}
+// Pemicu harian: bekuan yang terlupa dicairkan, paket rahasia yang belum terhapus dicoba lagi.
+function urusPindahanTertunda_() {
+  const props = propsScript_();
+  if (statusPindah_() === 'beku' && Date.now() - Number(props.getProperty('PINDAH_MULAI') || 0) > BEKU_MAKS_MS) { batalkanPindah_(); return { pindahan: 'dibatalkan otomatis' }; }
+  if (statusPindah_() === 'pindah' && props.getProperty('PINDAH_PAKET')) bersihkanPindahan_(false);
+  return { pindahan: statusPindah_() };
+}
+
+// --- Akun baru ---
+function terimaPindah_(e) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet(), props = propsScript_();
+  if (props.getProperty('TERIMA_STATUS') === 'foto') return salinFoto_(e);
+  const info = ss.getSheetByName(SHEET_PINDAHAN);
+  if (!info) throw new Error('Spreadsheet ini bukan salinan pindahan, atau pindahannya sudah selesai.');
+  const values = info.getRange(2, 1, 1, 2).getValues()[0];
+  if (String(values[1]) === ss.getId()) throw new Error('Ini masih spreadsheet lama. Buat salinannya dulu dari akun baru.');
+  let paket;
+  try { paket = JSON.parse(DriveApp.getFileById(String(values[0])).getBlob().getDataAsString()); }
+  catch (err) { throw new Error('Paket pindahan tidak bisa dibuka. Pastikan Anda masuk dengan email yang dituju dan pindahannya belum dibatalkan.'); }
+  if (paket.versi !== 1 || paket.asal !== String(values[1]) || kecil_(paket.email) !== emailSaya_()) throw new Error('Paket pindahan ini bukan untuk akun Anda.');
+  const masalah = bandingkanSidik_(paket.sidik, sidikData_(ss));
+  if (masalah.length) throw new Error('Isi salinan tidak sama dengan aslinya: ' + masalah.join('; ') + '. Hapus salinan ini lalu buat lagi.');
+  // Folder dibuat baru, supaya folder lama yang dibagikan tidak ikut terpakai.
+  Object.keys(DRIVE_FOLDER_PROPERTY_BY_NAME).forEach(function (name) { props.setProperty(DRIVE_FOLDER_PROPERTY_BY_NAME[name], DriveApp.createFolder(name).getId()); });
+  props.setProperties(paket.props);
+  props.setProperty('TERIMA_STATUS', 'foto');
+  ss.deleteSheet(info);
+  return salinFoto_(e);
+}
+function salinFoto_(e) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet(), mulai = Date.now(), peta = {};
+  let petaSheet = ss.getSheetByName(SHEET_PETA_FOTO);
+  if (!petaSheet) { petaSheet = ss.insertSheet(SHEET_PETA_FOTO); petaSheet.appendRow(['Lama', 'Baru']); try { petaSheet.hideSheet(); } catch (ignore) {} }
+  petaSheet.getDataRange().getValues().slice(1).forEach(function (row) { peta[String(row[0])] = String(row[1]); });
+  const milikBaru = {};
+  Object.keys(peta).forEach(function (id) { milikBaru[peta[id]] = true; });
+  let habisWaktu = false;
+  ss.getSheets().forEach(function (sheet) {
+    const name = sheet.getName();
+    if (habisWaktu || name === SHEET_PETA_FOTO || LOG_SHEETS.indexOf(name) >= 0) return;
+    const values = sheet.getDataRange().getValues();
+    values.forEach(function (row, r) {
+      row.forEach(function (cell, c) {
+        if (habisWaktu || typeof cell !== 'string' || cell.indexOf('https://') < 0) return;
+        let berubah = false;
+        const teks = cell.replace(FOTO_POLA, function (all, awalan, id) {
+          if (milikBaru[id]) return all;
+          if (peta[id] === undefined) {
+            if (Date.now() - mulai > FOTO_BUDGET_MS) { habisWaktu = true; return all; }
+            peta[id] = salinSatuFoto_(id);
+            if (peta[id]) milikBaru[peta[id]] = true;
+            petaSheet.appendRow([sheetText_(id), sheetText_(peta[id])]);
+          }
+          if (!peta[id]) return all;
+          berubah = true;
+          return awalan + peta[id];
+        });
+        if (berubah) sheet.getRange(r + 1, c + 1).setValue(teks);
+      });
+    });
+  });
+  const ids = Object.keys(peta), gagal = ids.filter(function (id) { return !peta[id]; }).length;
+  const hapusPemicuFoto = function () { ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === FOTO_HANDLER) ScriptApp.deleteTrigger(t); }); };
+  if (habisWaktu) {
+    hapusPemicuFoto();
+    ScriptApp.newTrigger(FOTO_HANDLER).timeBased().after(60000).create();
+    return { selesai: false, foto: ids.length, gagal: gagal };
+  }
+  propsScript_().setProperty('TERIMA_STATUS', 'siap');
+  propsScript_().setProperty('TERIMA_FOTO_GAGAL', String(gagal));
+  aktifkanOtomatisasiTT2(e);
+  hapusPemicuFoto(); // terakhir: identitas pemicu ini dipakai pemeriksaan di atas
+  return { selesai: true, foto: ids.length, gagal: gagal };
+}
+// Hanya foto di folder aplikasi yang disalin. Tautan Drive lain (misalnya yang ditulis warga di aspirasi)
+// dibiarkan apa adanya, dan hanya banner serta latar yang dibuka untuk umum.
+function salinSatuFoto_(id) {
+  try {
+    const asal = DriveApp.getFileById(id), induk = asal.getParents();
+    const nama = induk.hasNext() ? induk.next().getName() : '';
+    if (!DRIVE_FOLDER_PROPERTY_BY_NAME[nama]) return id;
+    const baru = asal.makeCopy(asal.getName(), getManagedDriveFolder_(nama));
+    if (/Banners|Background/.test(nama)) baru.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    return baru.getId();
+  } catch (err) { console.error('Foto ' + id + ' tidak tersalin: ' + err.message); return ''; }
+}
+function lanjutkanPindahanFoto(e) {
+  requireTrustedBackgroundCall_(e, FOTO_HANDLER);
+  if (propsScript_().getProperty('TERIMA_STATUS') === 'foto') salinFoto_(e);
+}
+
+// Bukti bahwa server ini memegang kunci yang sama, tanpa membocorkan kuncinya.
+function buktiPindahan_(nonce) {
+  return Utilities.computeHmacSha256Signature('pindahan:' + nonce, getPinHashPepper_(), Utilities.Charset.UTF_8)
+    .map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+}
+function cekPindahan(nonce) {
+  if (!/^[0-9a-f-]{36}$/.test(String(nonce || ''))) throw new Error('Permintaan tidak valid.');
+  return { siap: !statusPindah_() && propsScript_().getProperty('TERIMA_STATUS') === 'siap', bukti: buktiPindahan_(String(nonce)) };
+}
+
+// --- Akun lama, langkah terakhir ---
+function selesaikanPindah_(urlInput) {
+  const url = String(urlInput || '').trim(), props = propsScript_();
+  if (statusPindah_() !== 'beku') throw new Error(statusPindah_() ? 'Pindahan sudah selesai.' : 'Jalankan dulu "Siapkan pindah".');
+  if (!URL_WEBAPP_POLA.test(url)) throw new Error('Alamat harus berbentuk https://script.google.com/macros/s/…/exec');
+  const nonce = Utilities.getUuid();
+  let jawaban;
+  try { jawaban = JSON.parse(UrlFetchApp.fetch(url, { method: 'post', contentType: 'text/plain;charset=utf-8', payload: JSON.stringify({ fn: 'cekPindahan', args: [nonce] }), muteHttpExceptions: true }).getContentText()).result; }
+  catch (err) { jawaban = null; }
+  if (!jawaban || !jawaban.bukti) throw new Error('Server baru belum menjawab. Pastikan deployment-nya "Jalankan sebagai: Saya" dan akses "Siapa saja".');
+  if (jawaban.bukti !== buktiPindahan_(nonce)) throw new Error('Alamat itu bukan server Teras WAP yang menerima pindahan ini.');
+  if (jawaban.siap !== true) throw new Error('Server baru belum selesai menyalin foto. Tunggu beberapa menit lalu ulangi.');
+  props.setProperty('PINDAH_URL', url);
+  props.setProperty('PINDAH_STATUS', 'pindah');
+  const gagal = bersihkanPindahan_(false);
+  return { url: url, gagal: gagal };
+}
+
+// --- Menu di spreadsheet ---
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Teras WAP')
+    .addItem('Cadangkan data', 'menuCadangkan').addSeparator()
+    .addItem('1. Siapkan pindah (akun lama)', 'menuSiapkanPindah')
+    .addItem('2. Terima pindahan (akun baru)', 'menuTerimaPindah')
+    .addItem('3. Selesaikan pindah (akun lama)', 'menuSelesaikanPindah').addSeparator()
+    .addItem('Batalkan pindah', 'menuBatalkanPindah').addToUi();
+}
+function jalankanMenu_(action) {
+  const ui = SpreadsheetApp.getUi();
+  try { const pesan = action(ui); if (pesan) ui.alert('Teras WAP', pesan, ui.ButtonSet.OK); }
+  catch (err) { ui.alert('Belum berhasil', err.message, ui.ButtonSet.OK); }
+}
+function tanyaMenu_(ui, pertanyaan) {
+  const jawab = ui.prompt('Teras WAP', pertanyaan, ui.ButtonSet.OK_CANCEL);
+  return jawab.getSelectedButton() === ui.Button.OK ? String(jawab.getResponseText()).trim() : '';
+}
+function menuCadangkan() {
+  pastikanPemilik_('menuCadangkan');
+  jalankanMenu_(function () { const r = cadangkanData_(); return r.nama + ' tersimpan di folder "' + CADANGAN_FOLDER + '". Isinya sudah dicocokkan: ' + r.sheet + ' sheet, ' + r.baris + ' baris.'; });
+}
+function menuSiapkanPindah() {
+  pastikanPemilik_('menuSiapkanPindah');
+  jalankanMenu_(function (ui) {
+    const email = tanyaMenu_(ui, 'Email paguyuban yang akan memegang data. Periksa ejaannya: email ini menerima seluruh data warga. Aplikasi berhenti sebentar sampai langkah 3 selesai.');
+    if (!email) return '';
+    const r = siapkanPindah_(email);
+    return 'Siap. Masuk sebagai ' + r.email + ', buka ' + r.url + ' lalu pilih "Buat salinan". Di salinan itu jalankan menu Teras WAP > 2. Terima pindahan.';
+  });
+}
+function menuTerimaPindah() {
+  pastikanPemilik_('menuTerimaPindah');
+  jalankanMenu_(function () {
+    const r = terimaPindah_(null);
+    if (!r.selesai) return r.foto + ' foto tersalin. Sisanya dilanjutkan otomatis, tidak perlu ditunggu di sini.';
+    return 'Data cocok dan ' + (r.foto - r.gagal) + ' foto tersalin' + (r.gagal ? ' (' + r.gagal + ' foto tidak bisa dibuka)' : '') + '. Lanjut: Ekstensi > Apps Script > Terapkan > Deployment baru > Aplikasi web, jalankan sebagai Saya, akses Siapa saja. Kirim alamat /exec ke akun lama untuk langkah 3.';
+  });
+}
+function menuSelesaikanPindah() {
+  pastikanPemilik_('menuSelesaikanPindah');
+  jalankanMenu_(function (ui) {
+    const url = tanyaMenu_(ui, 'Tempel alamat web app baru (berakhiran /exec).');
+    if (!url) return '';
+    const r = selesaikanPindah_(url);
+    return 'Pindahan selesai. Warga sudah memakai server baru.' + (r.gagal.length ? ' Perlu diperiksa: ' + r.gagal.join('; ') : '') + ' Jangan hapus deployment lama: aplikasi versi lama masih lewat sini.';
+  });
+}
+function menuBatalkanPindah() {
+  pastikanPemilik_('menuBatalkanPindah');
+  jalankanMenu_(function () { const gagal = batalkanPindah_(); return 'Pindahan dibatalkan. Aplikasi kembali jalan di akun ini.' + (gagal.length ? ' Perlu diperiksa: ' + gagal.join('; ') : ''); });
 }

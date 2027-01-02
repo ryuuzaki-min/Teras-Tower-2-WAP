@@ -22,7 +22,29 @@
 (function () {
   'use strict';
   var config = window.TT2_CONFIG || {};
-  var endpoint = String(config.apiUrl || '');
+  var defaultEndpoint = String(config.apiUrl || '');
+  // v2.1: bila server pindah akun, server lama memberi tahu alamat barunya dan aplikasi beralih sendiri.
+  // Hanya alamat web app Google yang diterima, dan hanya dari jawaban server yang sudah dipercaya.
+  var MOVED_KEY = 'tt2-server-pindah';
+  var MOVED_PATTERN = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
+  function readMoved() {
+    try {
+      var saved = JSON.parse(localStorage.getItem(MOVED_KEY) || 'null');
+      return saved && saved.dari === defaultEndpoint && MOVED_PATTERN.test(saved.ke) ? saved.ke : '';
+    } catch (ignore) { return ''; }
+  }
+  var endpoint = (defaultEndpoint && readMoved()) || defaultEndpoint;
+  function rememberMoved(url) {
+    if (typeof url !== 'string' || !MOVED_PATTERN.test(url) || url === endpoint) return;
+    endpoint = url;
+    try { localStorage.setItem(MOVED_KEY, JSON.stringify({ dari: defaultEndpoint, ke: url })); } catch (ignore) {}
+  }
+  // Alamat baru tidak menjawab: kembali lewat server lama, yang akan memberi alamat terkini.
+  function forgetMoved() {
+    if (endpoint === defaultEndpoint) return;
+    endpoint = defaultEndpoint;
+    try { localStorage.removeItem(MOVED_KEY); } catch (ignore) {}
+  }
   var insideAppsScript = !!(window.google && window.google.script && window.google.script.run);
   var enabled = !!endpoint && !insideAppsScript;
 
@@ -90,15 +112,18 @@
       cache: 'no-store',
       signal: controller ? controller.signal : undefined
     }).then(function (response) {
-      if (!response.ok) throw networkError(new Error('HTTP ' + response.status));
+      if (!response.ok) { forgetMoved(); throw networkError(new Error('HTTP ' + response.status)); }
       return response.json().catch(function () {
+        forgetMoved();
         // Apps Script mengembalikan halaman HTML bila deployment tidak bisa diakses publik.
         throw new Error('Jawaban server tidak dikenali. Pastikan Web App dideploy dengan akses "Siapa saja".');
       });
     }, function (err) {
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) forgetMoved();
       throw networkError(err);
     }).then(function (payload) {
       if (timer) clearTimeout(timer);
+      if (payload) rememberMoved(payload.pindahKe);
       if (!payload || payload.ok !== true) throw new Error(String(payload && payload.error || 'Kesalahan server.'));
       saveOffline(fn, args, payload.result);
       return payload.result;
@@ -144,7 +169,7 @@
 
   window.TT2Remote = {
     enabled: enabled,
-    endpoint: endpoint,
+    get endpoint() { return endpoint; },
     call: call,
     readOffline: readOffline,
     clearPrivateOffline: clearPrivateOffline,

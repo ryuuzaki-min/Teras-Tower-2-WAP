@@ -47,6 +47,14 @@ OTHER_GUARD = {
     'jalankanPembersihanAkunHarian': ('requireTrustedBackgroundCall_(', 'hanya pemicu terjadwal/editor pemilik'),
     'aktifkanOtomatisasiTT2': ('requireTrustedBackgroundCall_(', 'hanya pemicu terjadwal/editor pemilik'),
     'kirimPengingatAgendaHarian': ('requireTrustedBackgroundCall_(', 'hanya pemicu terjadwal/editor pemilik'),
+    'menuCadangkan': ('pastikanPemilik_(', 'hanya pemilik spreadsheet, dari menu'),
+    'menuSiapkanPindah': ('pastikanPemilik_(', 'hanya pemilik spreadsheet, dari menu'),
+    'menuTerimaPindah': ('pastikanPemilik_(', 'hanya pemilik spreadsheet, dari menu'),
+    'menuSelesaikanPindah': ('pastikanPemilik_(', 'hanya pemilik spreadsheet, dari menu'),
+    'menuBatalkanPindah': ('pastikanPemilik_(', 'hanya pemilik spreadsheet, dari menu'),
+    'lanjutkanPindahanFoto': ('requireTrustedBackgroundCall_(', 'hanya pemicu terjadwal/editor pemilik'),
+    'cekPindahan': ('buktiPindahan_(', 'publik: hanya bukti HMAC atas angka acak, tanpa data'),
+    'onOpen': ('createMenu(', 'hanya menggambar menu spreadsheet'),
 }
 PENDING = set()
 for m in re.finditer(r'^function (\w+)\(', src, re.M):

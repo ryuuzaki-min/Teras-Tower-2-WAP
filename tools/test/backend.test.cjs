@@ -115,14 +115,14 @@ test('registrasi ditutup lewat SystemConfig RegistrasiDibuka=false', function ()
   assert.strictEqual(env.sheets.WargaBaru.data.length, 1);
 });
 
-test('batas 30 registrasi per jam, terbuka lagi jam berikutnya', function () {
+test('batas 200 registrasi per jam, terbuka lagi jam berikutnya', function () {
   const env = freshEnv();
-  for (let i = 0; i < 30; i++) assert.strictEqual(env.ctx.registerUser({ username: 'w' + i + 'x', pin: '481926', pinConfirm: '481926' }).success, true);
-  const blocked = env.ctx.registerUser({ username: 'w99x', pin: '481926', pinConfirm: '481926' });
+  for (let i = 0; i < 200; i++) assert.strictEqual(env.ctx.registerUser({ username: 'w' + i + 'x', pin: '481926', pinConfirm: '481926' }).success, true);
+  const blocked = env.ctx.registerUser({ username: 'wakhir', pin: '481926', pinConfirm: '481926' });
   assert.strictEqual(blocked.success, false);
   assert.ok(/Terlalu banyak/.test(blocked.message));
   env.advance(3600 * 1000);
-  assert.strictEqual(env.ctx.registerUser({ username: 'w99x', pin: '481926', pinConfirm: '481926' }).success, true);
+  assert.strictEqual(env.ctx.registerUser({ username: 'wakhir', pin: '481926', pinConfirm: '481926' }).success, true);
 });
 
 test('doPost: memanggil fungsi yang diizinkan dan meneruskan argumen', function () {
