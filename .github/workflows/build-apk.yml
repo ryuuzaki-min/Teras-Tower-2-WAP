@@ -27,6 +27,12 @@ name: Build APK & PWA
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "uji = build saja; rilis = terbitkan rilis TANPA notifikasi; umumkan = kirim notifikasi versi baru"
+        type: choice
+        options: [uji, rilis, umumkan]
+        default: uji
   push:
     tags: ['v*']
 
@@ -48,6 +54,7 @@ env:
 jobs:
   android:
     name: APK Android
+    if: inputs.mode != 'umumkan'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -152,15 +159,16 @@ jobs:
           retention-days: 30
 
       - name: Lampirkan ke GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') && env.TT2_SIGNED == '1'
+        if: (startsWith(github.ref, 'refs/tags/v') || inputs.mode == 'rilis') && env.TT2_SIGNED == '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          TAG="v${TT2_VERSION_NAME}"
           NOTES="APK Teras WAP versi ${TT2_VERSION_NAME} (build ${TT2_BUILD_NUMBER}). Cocokkan SHA-256 dengan berkas .sha256."
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dist/* --title "Teras WAP ${GITHUB_REF_NAME}" --notes "$NOTES"
+            gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "Teras WAP ${TAG}" --notes "$NOTES"
           fi
 
       # v13: catat versi di SystemConfig & kirim notifikasi "versi baru" ke semua HP.
@@ -169,17 +177,28 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v') && env.TT2_SIGNED == '1'
         env:
           RELEASE_SECRET: ${{ secrets.TT2_RELEASE_SECRET }}
+        run: bash tools/lapor-rilis.sh
+
+  # Untuk rilis bermode "rilis": notifikasi dikirim belakangan lewat mode "umumkan".
+  umumkan:
+    name: Umumkan versi baru
+    if: inputs.mode == 'umumkan'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pastikan rilis dan APK sudah ada
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -z "$RELEASE_SECRET" ]; then
-            echo "::warning::Secret TT2_RELEASE_SECRET belum ada; SystemConfig tidak diperbarui otomatis."
-            exit 0
-          fi
-          URL=$(node -p "require('./app.config.json').apiUrl")
-          BODY=$(node -e "process.stdout.write(JSON.stringify({fn:'reportApkRelease',args:[{secret:process.env.RELEASE_SECRET,version:process.env.TT2_VERSION_NAME}]}))")
-          # POST lalu ikuti pengalihan Apps Script (curl berpindah ke GET secara otomatis).
-          RESULT=$(curl -sSL --max-time 60 -H 'Content-Type: text/plain;charset=utf-8' --data "$BODY" "$URL")
-          echo "$RESULT"
-          echo "$RESULT" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{let r;try{r=JSON.parse(d)}catch(e){console.log('::warning::Jawaban Apps Script bukan JSON (sudah dideploy v13?)');process.exit(0)}if(!r.ok||!r.result||!r.result.success){console.log('::warning::Laporan rilis ditolak: '+((r.result&&r.result.message)||r.error));}})"
+          TAG="v$(node -p "require('./package.json').version")"
+          gh release view "$TAG" --json assets -q '.assets[].name' | grep -qx 'TerasTower2.apk' || { echo "::error::Rilis $TAG belum ada atau APK belum terlampir."; exit 1; }
+      - name: Laporkan rilis ke Apps Script
+        env:
+          RELEASE_SECRET: ${{ secrets.TT2_RELEASE_SECRET }}
+        run: |
+          export TT2_VERSION_NAME=$(node -p "require('./package.json').version")
+          bash tools/lapor-rilis.sh
 
   pwa:
     name: Versi iPhone/PWA (GitHub Pages)
