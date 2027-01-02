@@ -172,7 +172,7 @@ function createContext(options) {
       deleteProperty: function (k) { delete props[k]; }
     }; } },
     LockService: { getScriptLock: function () { return {
-      waitLock: function () { if (lockHeld) throw new Error('nested lock (deadlock in real Apps Script)'); lockHeld++; },
+      waitLock: function () { if (lockHeld) throw new Error('nested lock (deadlock in real Apps Script)' + (process.env.JEJAK ? new Error().stack : '')); lockHeld++; },
       releaseLock: function () { lockHeld = Math.max(0, lockHeld - 1); }
     }; } },
     Utilities: {
@@ -219,7 +219,7 @@ function createContext(options) {
         return builder;
       }
     },
-    SpreadsheetApp: { getActiveSpreadsheet: function () { return buku(ssId, sheets); }, openById: function (id) { fileOf(id); return buku(id, drive.files[id].sheets); } },
+    SpreadsheetApp: { flush: function () {}, getActiveSpreadsheet: function () { return buku(ssId, sheets); }, openById: function (id) { fileOf(id); return buku(id, drive.files[id].sheets); } },
     Session: { getScriptTimeZone: function () { return 'Asia/Jakarta'; },
       // Default meniru menjalankan dari editor oleh pemilik; uji pengunjung web memakai options.activeEmail = ''.
       getActiveUser: function () { const e = options.activeEmail === undefined ? email : options.activeEmail; return { getEmail: function () { return e; } }; },

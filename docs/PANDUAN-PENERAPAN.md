@@ -118,7 +118,7 @@ Teks notifikasi aspirasi dibuat umum (tanpa nama/isi) karena tampil di layar kun
 - Setiap hari ±02.00 WIB: akun warga dengan profil belum lengkap 7 hari setelah daftar dihapus.
 - Admin/SuperAdmin dan akun berprofil lengkap tidak pernah disentuh.
 - Akun lama tanpa tanggal daftar diberi tanggal saat pembersihan pertama, jadi tetap mendapat 7 hari.
-- Akun yang dihapus disalin utuh ke sheet tersembunyi `ArsipAkunDihapus` (bisa dipulihkan manual).
+- Akun yang dihapus disalin utuh ke sheet tersembunyi `ArsipAkunDihapus` (bisa dipulihkan manual; sejak v2.2 tanpa PIN, jadi reset PIN-nya setelah dipulihkan).
 - Saat login, warga berprofil belum lengkap melihat tanggal batasnya.
 - SystemConfig `PembersihanAkun`: `aktif` (bawaan), `uji` (hanya dicatat di log, tidak menghapus), `mati`.
   Bila ingin melihat dulu siapa yang akan terhapus, isi `uji` selama seminggu, cek Log Pengelolaan
@@ -444,9 +444,20 @@ Ikon: [Lucide](https://lucide.dev), lisensi ISC.
 Kode tersimpan langsung dipakai pemicu harian (02.00 dan 17.00) walaupun belum diterapkan, jadi langkah 2 sampai 4
 sebaiknya selesai di hari yang sama.
 
+## Isi v2.2.0
+
+- **Anggota Paguyuban** (Kartu Pengelolaan, hanya Super Admin): nama, tingkat, tower, tim, nomor WhatsApp, dan akun aplikasi. Tersimpan di sheet `Pengurus`.
+  Tingkat tidak memberi hak dengan sendirinya. Hak diberikan lewat centang "Boleh mengelola aplikasi" dan tetap tersimpan di sheet `Admins`.
+  Ketua Paguyuban yang akunnya terhubung otomatis menjadi satu-satunya verifikator BAST.
+- **Permintaan reset PIN** hilang dari semua admin begitu PIN direset, ditutup manual, diganti sendiri, atau akunnya dihapus. Pemicu harian menutup sisa milik akun
+  yang sudah tidak ada dan yang lebih tua dari 30 hari.
+- **PIN tersimpan**: pemicu harian dan menu "Cadangkan data" mengubah PIN yang masih tertulis apa adanya menjadi hash. PIN warga tidak berubah.
+- **Jangan kembali ke deployment sebelum v2.2** sesudah PIN diamankan: versi lama tidak mengenal format hash `hmacsha$`, sehingga sebagian warga tidak bisa masuk.
+- Salinan spreadsheet yang dibuat sebelum v2.2 masih memuat PIN yang bisa dibaca. Setelah cadangan baru jadi dan aplikasi terbukti jalan, hapus salinan lama itu.
+
 ## Pindah ke email paguyuban
 
-Syarat: v2.1.0 sudah terpasang, semua kegiatan berkas KTP/KK sudah ditutup, dan dikerjakan dari peramban komputer.
+Syarat: v2.2.0 sudah terpasang, semua kegiatan berkas KTP/KK sudah ditutup, dan dikerjakan dari peramban komputer.
 Aplikasi berhenti sejak langkah 1 sampai langkah 3, jadi pilih waktu sepi.
 
 1. Akun lama, di spreadsheet: **Teras WAP > 1. Siapkan pindah**, isi email paguyuban. Data dicadangkan otomatis.

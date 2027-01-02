@@ -11,6 +11,7 @@ const e = createContext({ codePath: path.join(__dirname, '..', '..', 'gas', 'Cod
     ['sari', PIN, 'Sari Dewi', '081298765432', 'Penghuni BAST', '12', '1207', 'user', 'true'],
     ['baru', PIN, '', '', '', '', '', 'user', 'false']],
   Admins: [['Username', 'PIN', 'Keterangan'], ['adminlama', PIN, 'Admin Lama']],
+  ResetPinRequests: [['RequestID', 'Timestamp', 'Username', 'Nama', 'Status', 'ProcessedAt', 'ProcessedBy'], ['r0', new Date(now - 108 * 86400000), 'akunhilang', 'akunhilang', 'Menunggu', '', '']],
   SystemConfig: [['KEY', 'VALUE'], ['PrimaryColor', '#19B786']], AppInfo: [['Deskripsi', 'Penutup'], ['Ruang aspirasi dan layanan warga.', 'Paguyuban WAP']],
   RefData: [['Status_Wisma', 'Kategori'], ['Penghuni BAST', 'Keamanan'], ['Pengunjung', 'Kebersihan'], ['', 'Fasilitas']],
   Kepuasan: [['TimeStamp', 'Username', 'Kategori', 'Skor', 'Komentar']], NomorPenting: [['Nama', 'Nomor', 'Kategori'], ['Pos Satpam', '0215550100', 'Keamanan']],

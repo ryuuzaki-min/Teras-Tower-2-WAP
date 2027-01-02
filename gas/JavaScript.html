@@ -288,9 +288,10 @@
     input.value = input.value.replace(/[^0-9]/g, '');
   }
 
-  // v15: kolom PIN memakai type="text" + inputmode="numeric" + penyamaran CSS,
-  // karena di sebagian HP type="password" memunculkan keyboard huruf.
-  // Peramban yang tidak mengenal penyamaran CSS kembali ke type="password".
+  // v2.2: kolom PIN memakai type="tel", bukan "text" atau "password". Papan ketik angka untuk "tel" dipilih
+  // oleh HP sendiri, jadi tetap muncul walau papan ketiknya mengabaikan inputmode. autocomplete="off" karena
+  // tanda "password" membuat sebagian papan ketik dan pengelola sandi kembali ke keyboard huruf.
+  // Angkanya disamarkan lewat CSS; peramban lama tanpa penyamaran itu memakai type="password".
   const PIN_MASK_SUPPORTED = !!(window.CSS && CSS.supports && CSS.supports('-webkit-text-security', 'disc'));
   function preparePinInputs(root) {
     if (PIN_MASK_SUPPORTED) return;
@@ -301,7 +302,7 @@
     const input = document.getElementById(inputId);
     const hidden = PIN_MASK_SUPPORTED ? !input.classList.contains('pin-visible') : input.type === 'password';
     if (PIN_MASK_SUPPORTED) input.classList.toggle('pin-visible', hidden);
-    else input.type = hidden ? 'text' : 'password';
+    else input.type = hidden ? 'tel' : 'password';
     btn.innerHTML = hidden ? ic('eye-off') : ic('eye');
     btn.setAttribute('aria-label', hidden ? 'Sembunyikan PIN' : 'Tampilkan PIN');
   }
@@ -612,7 +613,7 @@
     admin: function () { return bisa('aspirasi'); }, kelolaWarga: function () { return bisa('warga'); }, kelolaKepuasan: function () { return bisa('kepuasan'); },
     kelolaAgenda: function () { return bisa('informasi'); }, kelolaPengumuman: function () { return bisa('informasi'); }, kelolaFaq: function () { return bisa('informasi'); },
     kelolaNomorPenting: function () { return bisa('kontak'); }, kelolaNomorDarurat: function () { return bisa('kontak'); }, kelolaJelajah: function () { return bisa('konten'); },
-    kelolaAdmin: function () { return currentUser.isSuperAdmin || isTeknisUser(); },
+    kelolaAdmin: function () { return currentUser.isSuperAdmin || isTeknisUser(); }, pengurus: function () { return currentUser.isSuperAdmin; },
     customized: function () { return currentUser.isSuperAdmin || isTeknisUser() || bisa('konten'); },
     diagnostics: function () { return canSeeDiagnostics(); },
     kartuPengelolaan: function () { return currentUser.isAdmin; }, logPengelolaan: function () { return currentUser.isAdmin; }, riwayatNotifikasi: function () { return currentUser.isAdmin; }
@@ -855,7 +856,7 @@
   function updateAdminFabBadge() {
     const badge = document.getElementById('notificationBadge_totalAdmin');
     if (!badge) return;
-    const keys = ['aspirasi', 'kepuasan', 'warga', 'admin', 'nomorPenting', 'nomorDarurat', 'resetPin', 'anomaliWarga'];
+    const keys = ['aspirasi', 'kepuasan', 'warga', 'admin', 'nomorPenting', 'nomorDarurat', 'resetPin', 'agendaUsulan'];
     let total = lastErrorLogUnread;
     if (lastNotifSummary) {
       keys.forEach(function (k) { total += Number(lastNotifSummary[k] || 0); });
@@ -979,6 +980,7 @@
     else if (page === 'apresiasi') renderApresiasi();
     else if (page === 'tulisApresiasi') renderTulisApresiasi();
     else if (page === 'verifikasi') renderVerifikasi();
+    else if (page === 'pengurus') renderPengurus();
     else if (page === 'berkas') renderBerkas();
   }
 
@@ -1238,12 +1240,23 @@
   function openPendingWorkItem(kind, key) {
     pendingFocus = key ? { kind: kind, key: String(key), at: Date.now() } : null;
     if (kind === 'aspirasi') navigateTo('admin');
-    else if (kind === 'resetPin') { wargaSearchQuery = String(key || ''); wargaSearchField = 'Username'; wargaAdminTab = 'all'; navigateTo('kelolaWarga'); }
+    else if (kind === 'resetPin' || kind === 'dataWarga') { wargaSearchQuery = String(key || ''); wargaSearchField = 'Username'; wargaAdminTab = 'all'; navigateTo('kelolaWarga'); }
     else if (kind === 'agenda') { agendaAdminTab = 'proposals'; navigateTo('kelolaAgenda'); }
   }
 
+  function tutupResetPin(username) {
+    showAppConfirm('Tutup permintaan reset PIN dari ' + username + '? PIN-nya tidak berubah. Pakai ini bila warganya sudah bisa masuk lagi.', function () {
+      runServerWithLoader().withSuccessHandler(function (result) {
+        showAppNotice((result && result.message) || 'Belum tersimpan. Coba lagi.', result && result.success ? 'success' : 'error');
+        refreshNotificationBadges(true);
+        if (currentPage === 'notifikasi') renderNotifikasi();
+      }).withFailureHandler(function (err) { showAppNotice('Belum tersimpan: ' + (err && err.message || 'coba lagi.'), 'error'); })
+        .abaikanResetPin({ username: username, sessionToken: currentUser.sessionToken });
+    }, 'Tutup permintaan');
+  }
+
   function applyPendingFocus(kind, selector) {
-    if (!pendingFocus || pendingFocus.kind !== kind) return;
+    if (!pendingFocus || (pendingFocus.kind !== kind && !(kind === 'resetPin' && pendingFocus.kind === 'dataWarga'))) return;
     if (Date.now() - pendingFocus.at > 60000) { pendingFocus = null; return; }
     const target = document.querySelector(selector(pendingFocus.key));
     pendingFocus = null;
@@ -1262,6 +1275,7 @@
     if (pending === null) return html + '<div class="spinner">Memuat daftar tugas…</div></section>';
     if (pending && pending.error) return html + '<div class="empty-state">Daftar tugas tertunda gagal dimuat.</div></section>';
     function ageBadge(days) {
+      if (days === null || days === undefined) return '';
       const age = Math.max(0, Number(days) || 0);
       return '<span class="pending-work-age' + (age >= PENDING_WORK_WARN_DAYS ? ' is-overdue' : '') + '">' + (age === 0 ? 'hari ini' : age + ' hari') + '</span>';
     }
@@ -1272,6 +1286,9 @@
       { data: pending && pending.resetPin, icon: ic('key-round'), title: 'Permintaan Reset PIN menunggu', page: 'kelolaWarga',
         main: function (item) { return item.nama || item.username || 'Akun warga'; },
         sub: function (item) { return item.username ? '@' + item.username : 'Reset PIN'; } },
+      { data: pending && pending.dataWarga, icon: ic('triangle-alert'), title: 'Data warga perlu diperiksa', page: 'kelolaWarga', kind: 'dataWarga',
+        main: function (item) { return item.nama || item.username; },
+        sub: function (item) { return '@' + item.username + ' · ' + item.alasan; } },
       { data: pending && pending.feedback, icon: ic('lightbulb'), title: 'Masukan aplikasi belum ditinjau', page: 'customized',
         main: function (item) { return item.kategori || 'Masukan'; },
         sub: function (item) { return item.username ? '@' + item.username : 'Masukan warga'; } },
@@ -1291,12 +1308,13 @@
         const mainText = group.main(item);
         const subText = group.sub(item);
         // v19 (A13): langsung ke data yang dimaksud, bukan hanya ke halamannya.
-        const focusKey = group.kind === 'resetPin' ? item.username : item.id;
+        const focusKey = group.kind === 'resetPin' || group.kind === 'dataWarga' ? item.username : item.id;
         const go = group.page === 'customized' ? 'openCustomizedTab(\'masukan\')'
           : 'openPendingWorkItem(' + escapeAttr(JSON.stringify(group.kind || '')) + ',' + escapeAttr(JSON.stringify(String(focusKey || ''))) + ')';
         return '<button type="button" class="pending-work-item" onclick="' + go + '" aria-label="' + escapeAttr(mainText + ', ' + subText) + '">' +
           '<span class="pending-work-copy"><span class="pending-work-main">' + escapeHtml(mainText) + '</span><span class="pending-work-sub">' + escapeHtml(subText) + '</span></span>' +
-          ageBadge(item.ageDays) + '</button>';
+          ageBadge(item.ageDays) + '</button>' +
+          (group.kind === 'resetPin' ? '<button type="button" class="pending-work-dismiss" onclick="tutupResetPin(' + escapeAttr(JSON.stringify(String(item.username))) + ')">Tutup tanpa mengganti PIN</button>' : '');
       }).join('');
       if (total > items.length) html += '<div class="pending-work-more">+' + (total - items.length) + ' lainnya — buka halaman terkait</div>';
     });
@@ -1320,7 +1338,6 @@
       if (summary.agendaUsulan > 0) items.push({ icon: ic('calendar-days'), label: 'Usulan Agenda Baru', count: summary.agendaUsulan, page: 'kelolaAgenda' });
       if (summary.kepuasan > 0) items.push({ icon: ic('star'), label: 'Respon Kepuasan Baru', count: summary.kepuasan, page: 'kelolaKepuasan' });
       if (summary.warga > 0) items.push({ icon: ic('users'), label: 'Data Warga Diperbarui', count: summary.warga, page: 'kelolaWarga' });
-      if (summary.anomaliWarga > 0) items.push({ icon: ic('triangle-alert'), label: 'Data Warga Perlu Diverifikasi', count: summary.anomaliWarga, page: 'kelolaWarga' });
       if (summary.nomorPenting > 0) items.push({ icon: ic('book-user'), label: 'Nomor Penting Diperbarui', count: summary.nomorPenting, page: 'kelolaNomorPenting' });
       if (summary.nomorDarurat > 0) items.push({ icon: ic('siren'), label: 'Nomor Darurat Diperbarui', count: summary.nomorDarurat, page: 'kelolaNomorDarurat' });
       if (currentUser.isSuperAdmin && summary.admin > 0) items.push({ icon: ic('user-cog'), label: 'Data Admin Diperbarui', count: summary.admin, page: 'kelolaAdmin' });
@@ -1329,7 +1346,8 @@
       if (summary.kapasitas && summary.kapasitas.level !== 'ok') html += capacityWarningHTML(summary.kapasitas);
       if (items.length > 0) html += '<div class="notification-actions"><button type="button" class="btn-small btn-notification" id="btnMarkAllNotifications" onclick="markAllNotificationsOnPage()">Tandai semua dibaca</button></div>';
       if (items.length === 0) {
-        html += '<div class="empty-state">Saat ini tidak ada notifikasi</div>';
+        // Pengurus sudah punya keterangan sendiri di Perlu Tindakan; dua pesan kosong terlihat bertentangan.
+        if (!canViewPendingWork) html += '<div class="empty-state">Saat ini tidak ada notifikasi</div>';
       } else {
         html += items.map(function (it) {
           return '<div class="card" style="display:flex;align-items:center;gap:12px;cursor:pointer;" onclick="navigateTo(\'' + it.page + '\')">' +
@@ -2582,9 +2600,8 @@
           '<div class="field"><label for="cariUnit">Cari unit atau nama</label><input type="text" id="cariUnit" oninput="saringAntrean()" placeholder="Contoh: 0501"></div></div><div id="daftarAntrean"></div>';
       }
       if (data.bolehAturKetua) {
-        html += '<h2 class="beranda-section-label">Ketua verifikator</h2><div class="card"><div class="card-detail">' + escapeHtml(data.ketua ? 'Saat ini: ' + data.ketua : 'Belum ditunjuk.') + '</div>' +
-          '<div class="field"><label for="ketuaUsername">Username akun Ketua</label><input type="text" id="ketuaUsername" autocomplete="off" autocapitalize="none"></div>' +
-          '<button type="button" class="btn-secondary" onclick="tunjukKetua()">Tunjuk</button></div>';
+        html += '<h2 class="beranda-section-label">Ketua verifikator</h2><div class="card"><div class="card-detail">' + escapeHtml(data.ketua ? 'Saat ini: ' + data.ketua : 'Belum ditunjuk. Tambahkan Ketua Paguyuban dan hubungkan akunnya.') + '</div>' +
+          '<button type="button" class="btn-secondary" onclick="navigateTo(\'pengurus\')">Buka Anggota Paguyuban</button></div>';
       }
       halaman('Verifikasi Hunian', html);
       saringAntrean();
@@ -2615,10 +2632,131 @@
     if (keputusan === 'cabut') showAppConfirm('Cabut verifikasi ' + username + '? Anggota serumahnya ikut gugur.', kirim, 'Cabut'); else kirim();
   }
   function putusSerumah(username, keputusan) { kirimHunian('putuskanSerumah', { username: username, keputusan: keputusan }); }
-  function tunjukKetua() {
-    const username = document.getElementById('ketuaUsername').value.trim();
-    if (!username) { showAppNotice('Isi username Ketua.', 'error'); return; }
-    showAppConfirm('Tunjuk ' + username + ' sebagai satu-satunya verifikator BAST? Ketua sebelumnya kehilangan hak ini.', function () { kirimHunian('setKetuaVerifikator', { username: username }); }, 'Tunjuk');
+  // ===================================================================
+  // v2.2: ANGGOTA PAGUYUBAN (HANYA SUPER ADMIN)
+  // ===================================================================
+  let pengurusData = null;
+  function renderPengurus() {
+    panggil('Daftar anggota belum bisa dimuat.', function (data) {
+      if (currentPage !== 'pengurus') return;
+      pengurusData = data;
+      const urut = function (a, b) { return (a.tower || '9').localeCompare(b.tower || '9') || a.nama.localeCompare(b.nama, 'id'); };
+      const ambil = function (tingkat) { return data.data.filter(function (p) { return p.tingkat === tingkat; }).sort(urut); };
+      const bagian = function (judul, isi) { return isi.length ? '<h2 class="beranda-section-label">' + escapeHtml(judul) + '</h2>' + isi.map(kartuPengurus).join('') : ''; };
+      const timAnggota = data.data.filter(function (p) { return p.tim; }), timNama = Object.create(null);
+      timAnggota.forEach(function (p) { const kunci = p.tim.toLowerCase(); (timNama[kunci] = timNama[kunci] || { nama: p.tim, isi: [] }).isi.push(p); });
+      let html = '<button type="button" class="btn-primary" onclick="openPengurusEditor(&quot;&quot;)">Tambah anggota</button>';
+      if (!data.data.length) html += '<div class="empty-state">Belum ada anggota. Mulai dari Ketua Paguyuban.</div>';
+      html += bagian('Ketua Paguyuban', ambil('Ketua Paguyuban')) + bagian('Koordinator Tower', ambil('Koordinator Tower'));
+      Object.keys(timNama).sort().forEach(function (kunci) {
+        const tim = timNama[kunci];
+        html += bagian(/^tim\b/i.test(tim.nama) ? tim.nama : 'Tim ' + tim.nama, tim.isi.sort(function (a, b) { return Number(b.tingkat === 'Ketua Tim') - Number(a.tingkat === 'Ketua Tim') || urut(a, b); }));
+      });
+      halaman('Anggota Paguyuban', html);
+    }).getPengurus(currentUser.sessionToken);
+  }
+  function hakPengurusTeks(p) {
+    const ketua = p.tingkat === 'Ketua Paguyuban' && p.akun !== 'hilang' && p.username ? 'Verifikasi BAST' : '';
+    let hak = { '': 'Belum punya akun aplikasi', hilang: 'Akun @' + p.username + ' sudah tidak ada', warga: ketua ? '' : 'Tidak mengelola aplikasi', super: 'Super Admin: semua bidang' }[p.akun];
+    if (p.akun === 'admin') hak = (p.akses.hak === null ? 'Semua bidang' : p.akses.hak.map(function (k) { return pengurusData.bidang[k]; }).join(', ')) + (p.akses.tower ? ' · Tower ' + p.akses.tower.join(', ') : '') + (p.akses.kategori ? ' · ' + p.akses.kategori.join(', ') : '');
+    return [ketua, hak].filter(Boolean).join(' · ');
+  }
+  function kartuPengurus(p) {
+    const jabatan = [p.tingkat, p.tower ? 'Tower ' + p.tower : ''].filter(Boolean).join(' · ');
+    const kontak = [p.username ? '@' + p.username : '', p.nomor].filter(Boolean).join(' · ');
+    return '<div class="card admin-card"><div class="card-title">' + escapeHtml(p.nama) + '</div><div class="card-date">' + escapeHtml(jabatan) + '</div>' +
+      '<p class="admin-card-access">' + (kontak ? escapeHtml(kontak) + '<br>' : '') + escapeHtml(hakPengurusTeks(p)) + '</p><div class="admin-card-actions">' +
+      tombolAksi('btn-small', 'Ubah', 'openPengurusEditor', [p.id]) + tombolAksi('btn-small btn-danger', 'Hapus', 'hapusAnggota', [p.id]) + '</div></div>';
+  }
+  function openPengurusEditor(id) {
+    const data = pengurusData;
+    const p = (data.data || []).find(function (x) { return x.id === id; }) || { id: '', nama: '', tingkat: '', tower: '', tim: '', nomor: '', username: '', akun: '', akses: null };
+    const penjelasan = { 'Ketua Paguyuban': 'satu orang, memegang verifikasi BAST', 'Koordinator Tower': 'mewakili satu tower', 'Ketua Tim': 'memimpin satu tim', 'Anggota Tim': 'bekerja di satu tim' };
+    const timDaftar = {};
+    data.data.forEach(function (x) { if (x.tim) timDaftar[x.tim] = true; });
+    const pilihan = function (nilai, teks) { return '<option value="' + escapeAttr(nilai) + '">' + escapeHtml(teks) + '</option>'; };
+    const terkunci = p.akun === 'super' || p.sendiri;
+    halaman(id ? 'Ubah Anggota' : 'Tambah Anggota',
+      '<div class="card access-editor">' +
+        '<div class="field"><label for="pgNama">Nama</label><input type="text" id="pgNama" maxlength="120" value="' + escapeAttr(p.nama) + '"></div>' +
+        '<fieldset><legend>Tingkat</legend>' + data.tingkat.map(function (t) {
+          return '<label class="access-option"><input type="radio" name="pgTingkat" value="' + escapeAttr(t) + '"' + (t === p.tingkat ? ' checked' : '') + ' onchange="syncPengurusEditor(true)"><span>' + escapeHtml(t) + '<small>' + penjelasan[t] + '</small></span></label>';
+        }).join('') + '</fieldset>' +
+        '<div class="field" id="pgTowerBaris"><label for="pgTower">Tower</label><select id="pgTower" onchange="syncPengurusEditor(true)"><option value="" id="pgTowerKosong">Semua tower</option>' +
+          data.tower.map(function (t) { return '<option value="' + t + '"' + (t === p.tower ? ' selected' : '') + '>Tower ' + t + '</option>'; }).join('') + '</select></div>' +
+        '<div class="field" id="pgTimBaris"><label for="pgTim">Nama tim</label><input type="text" id="pgTim" maxlength="60" list="pgTimDaftar" autocomplete="off" placeholder="Contoh: Keamanan" value="' + escapeAttr(p.tim) + '"><datalist id="pgTimDaftar">' + Object.keys(timDaftar).sort().map(function (t) { return pilihan(t, t); }).join('') + '</datalist></div>' +
+        '<div class="field"><label for="pgNomor">Nomor WhatsApp (opsional)</label><input type="tel" id="pgNomor" inputmode="tel" maxlength="20" autocomplete="off" value="' + escapeAttr(p.nomor) + '"></div>' +
+        '<div class="field"><label for="pgUsername">Akun aplikasi (opsional)</label><input type="text" id="pgUsername" list="pgAkunDaftar" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Ketik username" value="' + escapeAttr(p.username) + '" oninput="syncPengurusEditor(false)">' +
+          '<datalist id="pgAkunDaftar">' + data.akunWarga.map(function (w) { return pilihan(w.username, w.nama || w.username); }).join('') + '</datalist><small class="input-hint" id="pgAkunHint"></small></div>' +
+      '</div>' +
+      '<div class="card access-editor">' + (terkunci
+        ? '<p class="input-hint">' + (p.sendiri ? 'Ini akun Anda. Hak Anda hanya bisa diubah Super Admin lain.' : 'Akun ini Super Admin. Haknya diatur di Kelola Admin.') + '</p>'
+        : '<label class="access-option"><input type="checkbox" id="pgKelola"' + (p.akses ? ' checked' : '') + ' onchange="syncPengurusEditor(true)"><span>Boleh mengelola aplikasi<small>tanpa centang ini, ia hanya tercatat sebagai anggota</small></span></label>' +
+          '<div id="pgAkses">' + accessFieldsHTML(data, p.akses || { hak: [], kategori: null, tower: null }) + '</div>') + '</div>' +
+      '<button type="button" class="btn-primary" id="btnSimpanAnggota" onclick="simpanAnggota(' + escapeAttr(JSON.stringify(id)) + ')">Simpan</button><button type="button" class="btn-secondary" onclick="renderPengurus()">Batal</button>');
+    document.getElementById('pageContent').scrollTop = 0;
+    pengurusHakDiubah = !!p.akses;
+    syncPengurusEditor(false);
+  }
+  // Saran awal menurut tingkat. Berhenti mengisi sendiri begitu Super Admin mengubah centangannya.
+  let pengurusHakDiubah = false;
+  function syncPengurusEditor(isiSaran) {
+    const tingkat = checkedValues('pgTingkat')[0] || '', berTim = tingkat === 'Ketua Tim' || tingkat === 'Anggota Tim';
+    const tower = document.getElementById('pgTower'), username = document.getElementById('pgUsername').value.trim();
+    document.getElementById('pgTowerBaris').hidden = !(berTim || tingkat === 'Koordinator Tower');
+    document.getElementById('pgTimBaris').hidden = !berTim;
+    document.getElementById('pgTowerKosong').textContent = tingkat === 'Koordinator Tower' ? 'Pilih tower' : 'Semua tower';
+    const akun = pengurusData.akunWarga.find(function (w) { return w.username.toLowerCase() === username.toLowerCase(); });
+    document.getElementById('pgAkunHint').textContent = !username ? (tingkat === 'Ketua Paguyuban' ? 'Hubungkan akunnya agar ia bisa memverifikasi BAST.' : 'Boleh diisi nanti setelah ia mendaftar.') : akun ? 'Milik ' + (akun.nama || akun.username) : '';
+    const kelola = document.getElementById('pgKelola');
+    if (!kelola) return;
+    kelola.disabled = !username;
+    if (!username) kelola.checked = false;
+    document.getElementById('pgAkses').hidden = !kelola.checked;
+    if (isiSaran && kelola.checked && !pengurusHakDiubah) {
+      const saran = tingkat === 'Koordinator Tower' ? ['aspirasi', 'warga'] : berTim ? ['aspirasi'] : [];
+      document.querySelectorAll('input[name="accessHak"]').forEach(function (el) { el.checked = saran.indexOf(el.value) >= 0; });
+      document.querySelectorAll('input[name="accessTower"]').forEach(function (el) { el.checked = !tower.value || el.value === tower.value; });
+    }
+    syncAccessEditor();
+  }
+  document.addEventListener('change', function (event) {
+    if (event.target && /^access(Hak|Kategori|Tower)$/.test(event.target.name || '') && document.getElementById('pgAkses')) pengurusHakDiubah = true;
+  });
+  function simpanAnggota(id) {
+    const nilai = function (x) { return document.getElementById(x).value.trim(); };
+    const tingkat = checkedValues('pgTingkat')[0] || '', berTim = tingkat === 'Ketua Tim' || tingkat === 'Anggota Tim';
+    const payload = { sessionToken: currentUser.sessionToken, id: id, nama: nilai('pgNama'), tingkat: tingkat, tower: nilai('pgTower'), tim: nilai('pgTim'), nomor: nilai('pgNomor'), username: nilai('pgUsername') };
+    if (payload.nama.length < 2) { showAppNotice('Isi namanya.', 'error'); return; }
+    if (!tingkat) { showAppNotice('Pilih tingkatnya.', 'error'); return; }
+    if (tingkat === 'Koordinator Tower' && !payload.tower) { showAppNotice('Pilih tower yang dikoordinasi.', 'error'); return; }
+    if (berTim && payload.tim.length < 2) { showAppNotice('Isi nama timnya.', 'error'); return; }
+    const kelola = document.getElementById('pgKelola');
+    if (kelola) {
+      payload.akses = null;
+      if (kelola.checked) {
+        const hak = readAccessForm(pengurusData);
+        if (hak.galat) { showAppNotice(hak.galat, 'error'); return; }
+        payload.akses = hak.akses;
+      }
+    }
+    const button = document.getElementById('btnSimpanAnggota');
+    button.disabled = true;
+    runServerWithLoader().withSuccessHandler(function (result) {
+      button.disabled = false;
+      if (!result || !result.success) { showAppNotice((result && result.message) || 'Belum tersimpan. Coba lagi.', 'error'); return; }
+      adminPageData = null;
+      showAppNotice(result.message, 'success');
+      if (currentPage === 'pengurus') renderPengurus();
+    }).withFailureHandler(function (err) { button.disabled = false; showAppNotice('Belum tersimpan: ' + (err && err.message || 'coba lagi.'), 'error'); }).simpanPengurus(payload);
+  }
+  function hapusAnggota(id) {
+    const p = pengurusData.data.find(function (x) { return x.id === id; });
+    if (!p) return;
+    showAppConfirm('Hapus ' + p.nama + ' dari daftar?' + (p.akses ? ' Haknya mengelola aplikasi ikut dicabut.' : '') + (p.tingkat === 'Ketua Paguyuban' ? ' Verifikasi BAST berhenti sampai ada Ketua baru.' : '') + (p.username ? ' Akun warganya tetap ada.' : ''), function () {
+      panggil('Belum terhapus.', function (result) { adminPageData = null; showAppNotice(result.message, 'success'); if (currentPage === 'pengurus') renderPengurus(); })
+        .hapusPengurus({ id: id, sessionToken: currentUser.sessionToken });
+    }, 'Hapus');
   }
 
   // ===================================================================
@@ -2768,7 +2906,7 @@
         '<span class="beranda-card-icon" aria-hidden="true">' + icon + '</span><span class="beranda-card-title">' + title + (badgeKey ? notificationBadge(badgeKey) : '') + '</span></button>';
     }
     const groups = [
-      { label: 'Warga dan pengurus', cards: card('kelolaWarga', ic('users'), 'Kelola Warga', 'warga') + card('kelolaAdmin', ic('user-cog'), 'Kelola Admin', 'admin') +
+      { label: 'Warga dan pengurus', cards: card('kelolaWarga', ic('users'), 'Kelola Warga', 'warga') + card('pengurus', ic('heart-handshake'), 'Anggota Paguyuban') + card('kelolaAdmin', ic('user-cog'), 'Kelola Admin', 'admin') +
           (currentUser.isSuperAdmin ? card('verifikasi', ic('shield-check'), 'Verifikasi Hunian') + card('berkas', ic('file-text'), 'Berkas Kegiatan') : '') },
       { label: 'Aspirasi dan informasi', cards: card('admin', ic('shield-check'), 'Kelola Aspirasi', 'aspirasi') + card('kelolaKepuasan', ic('star'), 'Kelola Kepuasan', 'kepuasan') +
           card('kelolaAgenda', ic('calendar-days'), 'Kelola Agenda') + card('kelolaPengumuman', ic('megaphone'), 'Kirim Pengumuman') },
@@ -4889,6 +5027,28 @@
     document.getElementById('pageContent').innerHTML = html + getCopyrightFooter();
   }
 
+  // Centangan hak, dipakai Kelola Admin dan Anggota Paguyuban.
+  function accessFieldsHTML(data, current) {
+    const HINTS = { aspirasi: 'melihat dan menindaklanjuti', warga: 'data penghuni dan reset PIN', informasi: 'pengumuman, agenda, FAQ', kontak: 'nomor penting dan darurat', konten: 'Jelajah, apresiasi, banner', kepuasan: 'rekap penilaian' };
+    const check = function (group, value, label, on) {
+      return '<label class="access-option"><input type="checkbox" name="' + group + '" value="' + escapeAttr(value) + '"' + (on ? ' checked' : '') + '><span>' + escapeHtml(label) + '</span></label>';
+    };
+    return '<div id="accessDetail"><fieldset><legend>Bidang yang dipegang</legend>' +
+      Object.keys(data.bidang).map(function (key) {
+        return '<label class="access-option"><input type="checkbox" name="accessHak" value="' + key + '"' + (current.hak === null || current.hak.indexOf(key) >= 0 ? ' checked' : '') + ' onchange="syncAccessEditor()"><span>' + escapeHtml(data.bidang[key]) + '<small>' + HINTS[key] + '</small></span></label>';
+      }).join('') + '</fieldset>' +
+      '<fieldset id="accessKategori"><legend>Kategori aspirasi</legend>' + data.kategori.map(function (name) { return check('accessKategori', name, name, !current.kategori || current.kategori.indexOf(name) >= 0); }).join('') + '</fieldset>' +
+      '<fieldset id="accessTower"><legend>Tower</legend><div class="access-row">' + data.tower.map(function (t) { return check('accessTower', t, 'Tower ' + t, !current.tower || current.tower.indexOf(t) >= 0); }).join('') + '</div>' +
+        '<small class="input-hint">Berlaku untuk Aspirasi dan Data Warga. Aspirasi area bersama terlihat oleh semua tower.</small></fieldset></div>';
+  }
+  function readAccessForm(data) {
+    const hak = checkedValues('accessHak'), kategori = checkedValues('accessKategori'), tower = checkedValues('accessTower');
+    const scoped = hak.indexOf('aspirasi') >= 0 || hak.indexOf('warga') >= 0;
+    if (!hak.length) return { galat: 'Pilih minimal satu bidang.' };
+    if (hak.indexOf('aspirasi') >= 0 && data.kategori.length && !kategori.length) return { galat: 'Pilih minimal satu kategori aspirasi.' };
+    if (scoped && !tower.length) return { galat: 'Pilih minimal satu tower.' };
+    return { akses: { hak: hak, kategori: hak.indexOf('aspirasi') >= 0 ? kategori : [], tower: scoped ? tower : [] } };
+  }
   // Editor hak. mode: "baru" (akun baru), "ubah" (Admin yang ada), "warga" (mengangkat akun warga).
   let adminEditor = { mode: 'baru', username: '' };
   function openAdminEditor(mode, username) {
@@ -4902,27 +5062,17 @@
     adminEditor = { mode: mode, username: username };
     const data = adminPageData;
     const current = (data.data || []).find(function (a) { return a.Username === username; }) || { super: data.teknis, hak: [], kategori: null, tower: null };
-    const check = function (group, value, label, on, extra) {
-      return '<label class="access-option"><input type="checkbox" name="' + group + '" value="' + escapeAttr(value) + '"' + (on ? ' checked' : '') + (extra || '') + '><span>' + escapeHtml(label) + '</span></label>';
-    };
-    const HINTS = { aspirasi: 'melihat dan menindaklanjuti', warga: 'data penghuni dan reset PIN', informasi: 'pengumuman, agenda, FAQ', kontak: 'nomor penting dan darurat', konten: 'Jelajah, apresiasi, banner', kepuasan: 'rekap penilaian' };
     const title = mode === 'baru' ? (data.teknis ? 'Tambah Super Admin' : 'Tambah Admin') : 'Atur hak ' + username;
     document.getElementById('pageContent').innerHTML = getTopBar(title) + '<div class="page-title">' + escapeHtml(title) + '</div>' +
       (mode === 'baru' ? '<div class="card">' +
         '<div class="field"><label for="newAdminUsername">Username</label><input type="text" id="newAdminUsername" autocomplete="off" autocapitalize="none"></div>' +
-        '<div class="field"><label for="newAdminPin">PIN awal (6 angka)</label><input type="text" class="pin-input" id="newAdminPin" maxlength="6" inputmode="numeric" pattern="[0-9]*" autocomplete="new-password" oninput="onlyDigits(this)"><small class="input-hint">Minta ia menggantinya di Profil Saya setelah masuk.</small></div>' +
+        '<div class="field"><label for="newAdminPin">PIN awal (6 angka)</label><input type="tel" class="pin-input" id="newAdminPin" maxlength="6" inputmode="numeric" pattern="[0-9]*" autocomplete="off" oninput="onlyDigits(this)"><small class="input-hint">Minta ia menggantinya di Profil Saya setelah masuk.</small></div>' +
         '<div class="field"><label for="newAdminKeterangan">Nama dan jabatan</label><input type="text" id="newAdminKeterangan" maxlength="120" placeholder="Contoh: Rina, Bidang Keamanan"></div></div>' : '') +
       '<div class="card access-editor">' +
         '<div class="field" role="radiogroup" aria-label="Jenis akun"' + (data.teknis ? ' hidden' : '') + '>' +
           '<label class="access-option"><input type="radio" name="accessRole" value="admin"' + (current.super ? '' : ' checked') + ' onchange="syncAccessEditor()"><span>Admin bidang</span></label>' +
           '<label class="access-option"><input type="radio" name="accessRole" value="super"' + (current.super ? ' checked' : '') + ' onchange="syncAccessEditor()"><span>Super Admin Pengurus<small>semua bidang dan mengatur Admin</small></span></label></div>' +
-        '<div id="accessDetail"><fieldset><legend>Bidang yang dipegang</legend>' +
-          Object.keys(data.bidang).map(function (key) {
-            return '<label class="access-option"><input type="checkbox" name="accessHak" value="' + key + '"' + (current.hak === null || current.hak.indexOf(key) >= 0 ? ' checked' : '') + ' onchange="syncAccessEditor()"><span>' + escapeHtml(data.bidang[key]) + '<small>' + HINTS[key] + '</small></span></label>';
-          }).join('') + '</fieldset>' +
-        '<fieldset id="accessKategori"><legend>Kategori aspirasi</legend>' + data.kategori.map(function (name) { return check('accessKategori', name, name, !current.kategori || current.kategori.indexOf(name) >= 0); }).join('') + '</fieldset>' +
-        '<fieldset id="accessTower"><legend>Tower</legend><div class="access-row">' + data.tower.map(function (t) { return check('accessTower', t, 'Tower ' + t, !current.tower || current.tower.indexOf(t) >= 0); }).join('') + '</div>' +
-          '<small class="input-hint">Berlaku untuk Aspirasi dan Data Warga. Aspirasi area bersama terlihat oleh semua tower.</small></fieldset></div>' +
+        accessFieldsHTML(data, current) +
       '</div>' +
       '<button type="button" class="btn-primary" id="btnSaveAccess" onclick="saveAdminEditor()">Simpan</button>' +
       '<button type="button" class="btn-secondary" onclick="closeAdminEditor()">Batal</button>' + getCopyrightFooter();
@@ -4939,13 +5089,10 @@
     document.getElementById('accessTower').hidden = hak.indexOf('aspirasi') < 0 && hak.indexOf('warga') < 0;
   }
   function saveAdminEditor() {
-    const mode = adminEditor.mode, isSuper = checkedValues('accessRole')[0] === 'super', hak = checkedValues('accessHak');
-    const kategori = checkedValues('accessKategori'), tower = checkedValues('accessTower');
-    const scoped = hak.indexOf('aspirasi') >= 0 || hak.indexOf('warga') >= 0;
-    if (!isSuper && !hak.length) { showAppNotice('Pilih minimal satu bidang.', 'error'); return; }
-    if (!isSuper && hak.indexOf('aspirasi') >= 0 && adminPageData.kategori.length && !kategori.length) { showAppNotice('Pilih minimal satu kategori aspirasi.', 'error'); return; }
-    if (!isSuper && scoped && !tower.length) { showAppNotice('Pilih minimal satu tower.', 'error'); return; }
-    const akses = isSuper ? { super: true } : { hak: hak, kategori: hak.indexOf('aspirasi') >= 0 ? kategori : [], tower: scoped ? tower : [] };
+    const mode = adminEditor.mode, isSuper = checkedValues('accessRole')[0] === 'super';
+    const hak = isSuper ? { akses: { super: true } } : readAccessForm(adminPageData);
+    if (hak.galat) { showAppNotice(hak.galat, 'error'); return; }
+    const akses = hak.akses;
     const payload = { akses: akses, sessionToken: currentUser.sessionToken, username: adminEditor.username };
     if (mode === 'baru') {
       payload.username = document.getElementById('newAdminUsername').value.trim();
@@ -5646,17 +5793,17 @@
   let openChangePinOnProfile = false;
   function openChangePin() { openChangePinOnProfile = true; navigateTo('profil'); }
   function changePinCardHTML() {
-    const field = function (id, label, autocomplete) {
+    const field = function (id, label) {
       return '<div class="field"><label for="' + id + '">' + label + '</label><div class="pin-field">' +
-        '<input type="text" class="pin-input" id="' + id + '" maxlength="6" inputmode="numeric" pattern="[0-9]*" autocomplete="' + autocomplete + '" oninput="onlyDigits(this)">' +
+        '<input type="tel" class="pin-input" id="' + id + '" maxlength="6" inputmode="numeric" pattern="[0-9]*" autocomplete="off" oninput="onlyDigits(this)">' +
         '<button type="button" class="pin-eye" onclick="togglePinVisibility(\'' + id + '\', this)" aria-label="Tampilkan PIN">' + ic('eye') + '</button></div></div>';
     };
     return '<div class="card" id="changePinCard">' +
       '<div class="card-title">' + ic('key-round') + ' PIN</div>' +
       '<div id="changePinForm" hidden>' +
-        field('pinLama', 'PIN lama', 'current-password') +
-        field('pinBaru', 'PIN baru (6 angka)', 'new-password') +
-        field('pinBaruUlang', 'Ulangi PIN baru', 'new-password') +
+        field('pinLama', 'PIN lama') +
+        field('pinBaru', 'PIN baru (6 angka)') +
+        field('pinBaruUlang', 'Ulangi PIN baru') +
         '<small class="input-hint">Hindari angka berurutan atau berulang, seperti 123456.</small>' +
         '<button type="button" class="btn-primary" onclick="submitChangePin()">Simpan PIN baru</button>' +
         '<button type="button" class="btn-secondary" onclick="toggleChangePinForm(false)">Batal</button>' +
@@ -5710,7 +5857,7 @@
       'Aspirasi yang pernah Anda kirim tetap ada sebagai catatan pengelolaan dengan inisial nama saja; nomor WhatsApp dan unit disandikan. Ulasan, rekomendasi, dan apresiasi tetap tampil tanpa nama Anda. ' +
         '<a class="footer-link" href="' + PRIVACY_POLICY_URL + '" target="_blank" rel="noopener">Kebijakan Privasi</a></p>' +
       '<div id="deleteAccountForm" hidden>' +
-        '<div class="field"><label for="deleteAccountPin">PIN Anda</label><input type="password" id="deleteAccountPin" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="current-password"></div>' +
+        '<div class="field"><label for="deleteAccountPin">PIN Anda</label><input type="tel" class="pin-input" id="deleteAccountPin" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" oninput="onlyDigits(this)"></div>' +
         '<div class="field"><label for="deleteAccountConfirm">Ketik <strong>HAPUS</strong> untuk mengonfirmasi</label><input type="text" id="deleteAccountConfirm" autocomplete="off" autocapitalize="characters"></div>' +
         '<button type="button" class="btn-danger" onclick="submitDeleteAccount()">Hapus akun saya permanen</button>' +
         '<button type="button" class="btn-secondary" onclick="toggleDeleteAccountForm(false)">Batal</button>' +

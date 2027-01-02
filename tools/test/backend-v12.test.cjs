@@ -95,7 +95,7 @@ test('pembersihan: hari ke-8 dihapus+diarsip, lengkap/admin/tanpa-tanggal aman',
   deq(left, ['adminx', 'kemarin', 'lengkap', 'tanpatanggal']);
   const archive = e.sheets.ArsipAkunDihapus.data;
   assert.strictEqual(archive.length, 3);
-  assert.ok(archive.slice(1).every(function (row) { return /7 hari/.test(row[1]) && row[3].length === 64 || row[3]; }));
+  assert.ok(archive.slice(1).every(function (row) { return /7 hari/.test(row[1]) && row[2] && row[3] === ''; }), 'arsip tidak menyimpan PIN');
   assert.strictEqual(archive[0][2], 'Username');
   assert.strictEqual(e.ArsipHidden = e.sheets.ArsipAkunDihapus.hidden, true);
   assert.strictEqual(e.lockHeld(), 0);

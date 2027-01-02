@@ -183,6 +183,7 @@
     margin-bottom: 6px;
   }
   .pin-login-form input[type="text"],
+  .pin-login-form input[type="tel"],
   .pin-login-form input[type="email"],
   .pin-login-form input[type="password"] {
     width: 100%;
@@ -195,6 +196,7 @@
     transition: border-color 0.2s, box-shadow 0.2s;
   }
   .pin-login-form input[type="text"]:focus,
+  .pin-login-form input[type="tel"]:focus,
   .pin-login-form input[type="email"]:focus,
   .pin-login-form input[type="password"]:focus {
     outline: none;
@@ -416,6 +418,8 @@
     margin-bottom: 6px;
   }
   .field input[type="text"],
+  .field input[type="tel"],
+  .field input[type="password"],
   .field input[type="email"],
   .field input[type="color"],
   .field select,
@@ -1461,6 +1465,7 @@
     .account-switcher-btn span { font-size: 22px; }
     .pin-login-form .field label { font-size: 15px; }
     .pin-login-form input[type="text"],
+  .pin-login-form input[type="tel"],
   .pin-login-form input[type="email"],
   .pin-login-form input[type="password"] { font-size: 18px; }
     .pin-login-form input[type="password"] { font-size: 23px; }
@@ -1477,6 +1482,8 @@
     .top-bar-back { font-size: 16px; }
     .field label { font-size: 15px; }
     .field input[type="text"],
+  .field input[type="tel"],
+  .field input[type="password"],
   .field input[type="email"],
   .field input[type="color"],
   .field select,
@@ -1845,6 +1852,7 @@
   .pending-work-sub { overflow-wrap:anywhere; color:var(--color-text-muted); font-size:11px; }
   .pending-work-age { flex:0 0 auto; padding:5px 8px; border-radius:999px; background:var(--color-surface-muted); color:var(--color-text); font-size: var(--fs-xs); font-weight:700; }
   .pending-work-age.is-overdue { background:var(--color-danger-bg); color:var(--color-danger); }
+  .pending-work-dismiss { display:block; margin:-2px 0 10px auto; padding:6px 4px; min-height:36px; border:0; background:none; color:var(--color-primary-deep); font-size:12px; font-weight:600; text-decoration:underline; cursor:pointer; }
   .pending-work-more { margin:1px 0 9px; color:var(--color-text-muted); font-size:11px; text-align:center; }
   @media (max-width:600px) {
     .agenda-calendar-heading h1 { font-size:18px; }
@@ -2258,7 +2266,7 @@
   /* v25: hak admin */
   .access-note { margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; background: var(--color-pastel-200); color: var(--color-text-strong); font-size: 13px; line-height: 1.5; }
   .access-editor fieldset { border: 0; padding: 0; margin: 0 0 18px; min-width: 0; }
-  .access-editor fieldset[hidden] { display: none; }
+  .access-editor fieldset[hidden], .access-editor .field[hidden] { display: none; }
   .access-editor legend { padding: 0; margin-bottom: 4px; font-size: 14px; font-weight: 700; color: var(--color-text-strong); }
   .access-option { display: flex; align-items: flex-start; gap: 10px; padding: 9px 0; min-height: 44px; font-size: 14px; line-height: 1.4; color: var(--color-text-strong); cursor: pointer; }
   .access-option input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--color-primary-deep); }

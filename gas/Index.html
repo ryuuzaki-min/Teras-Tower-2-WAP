@@ -27,7 +27,7 @@
           <div class="field">
             <label>PIN (6 digit)</label>
             <div style="position:relative;">
-              <input type="text" class="pin-input" id="loginPin" placeholder="••••••" maxlength="6" inputmode="numeric" pattern="[0-9]*" autocomplete="current-password" enterkeyhint="go" oninput="onlyDigits(this)" style="padding-right:44px;">
+              <input type="tel" class="pin-input" id="loginPin" placeholder="••••••" maxlength="6" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="go" oninput="onlyDigits(this)" style="padding-right:44px;">
               <button type="button" onclick="togglePinVisibility('loginPin', this)" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;font-size:18px;cursor:pointer;"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-eye"></use></svg></button>
             </div>
             <small class="input-hint">PIN hanya boleh angka (0-9), 6 digit</small>
@@ -64,7 +64,7 @@
           <div class="field">
             <label>PIN (6 digit)</label>
             <div style="position:relative;">
-              <input type="text" class="pin-input" id="regPin" placeholder="••••••" maxlength="6" inputmode="numeric" pattern="[0-9]*" autocomplete="new-password" enterkeyhint="next" oninput="onlyDigits(this)" style="padding-right:44px;">
+              <input type="tel" class="pin-input" id="regPin" placeholder="••••••" maxlength="6" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="next" oninput="onlyDigits(this)" style="padding-right:44px;">
               <button type="button" onclick="togglePinVisibility('regPin', this)" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;font-size:18px;cursor:pointer;"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-eye"></use></svg></button>
             </div>
             <small class="input-hint">PIN hanya boleh angka (0-9), 6 digit</small>
@@ -72,7 +72,7 @@
           <div class="field">
             <label>Ulangi PIN</label>
             <div style="position:relative;">
-              <input type="text" class="pin-input" id="regPinConfirm" placeholder="••••••" maxlength="6" inputmode="numeric" pattern="[0-9]*" autocomplete="new-password" enterkeyhint="go" oninput="onlyDigits(this)" style="padding-right:44px;">
+              <input type="tel" class="pin-input" id="regPinConfirm" placeholder="••••••" maxlength="6" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="go" oninput="onlyDigits(this)" style="padding-right:44px;">
               <button type="button" onclick="togglePinVisibility('regPinConfirm', this)" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;font-size:18px;cursor:pointer;"><svg class="ic" aria-hidden="true" focusable="false"><use href="#i-eye"></use></svg></button>
             </div>
           </div>

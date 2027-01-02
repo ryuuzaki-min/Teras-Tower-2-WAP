@@ -93,7 +93,7 @@ def route(r):
     r.fulfill(status=200, content_type='application/json', body=json.dumps({'ok': True, 'result': answer(b['fn'], b.get('args', []))}))
 
 RESIDENT = ['beranda', 'menuUser', 'form', 'riwayat', 'notifikasi', 'kontakDarurat', 'kontakPenting', 'kepuasan', 'kalenderKerja', 'jelajahSekitar', 'profil', 'feedback', 'kartuPribadi']
-ADMINP = ['admin', 'kartuPengelolaan', 'kelolaWarga', 'kelolaAdmin', 'kelolaAgenda', 'kelolaJelajah', 'kelolaKepuasan', 'kelolaNomorDarurat', 'kelolaNomorPenting', 'kelolaPengumuman', 'logPengelolaan', 'customized', 'diagnostics']
+ADMINP = ['admin', 'kartuPengelolaan', 'kelolaWarga', 'pengurus', 'kelolaAdmin', 'kelolaAgenda', 'kelolaJelajah', 'kelolaKepuasan', 'kelolaNomorDarurat', 'kelolaNomorPenting', 'kelolaPengumuman', 'logPengelolaan', 'customized', 'diagnostics']
 errors = []
 with sync_playwright() as p:
     br = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])

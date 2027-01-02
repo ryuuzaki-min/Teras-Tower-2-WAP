@@ -21,13 +21,19 @@ function env() {
   e.lihat = function (u) { return e.ctx.getVerifikasiHunian(e.t(u)); };
   return e;
 }
+// Ketua ditunjuk lewat Anggota Paguyuban: ubah datanya bila sudah ada, buat bila belum.
+function jadikanKetua(e, oleh, username) {
+  const ada = e.ctx.getPengurus(e.t(oleh)).data.find(function (p) { return p.tingkat === 'Ketua Paguyuban'; });
+  const r = e.call('simpanPengurus', oleh, { id: ada ? ada.id : '', nama: 'Nama ' + username, tingkat: 'Ketua Paguyuban', username: username });
+  assert.ok(r.success, r.message);
+}
 console.log('Verifikasi hunian dan berkas');
 
 test('hanya Super Admin menunjuk Ketua; hanya satu Ketua; hanya Ketua yang memverifikasi', function () {
   const e = env();
-  assert.throws(function () { e.call('setKetuaVerifikator', 'admin2', { username: 'admin2' }); });
-  assert.ok(e.call('setKetuaVerifikator', 'bos', { username: 'lain' }).success);
-  assert.ok(e.call('setKetuaVerifikator', 'bos', { username: 'ketua' }).success);
+  assert.throws(function () { jadikanKetua(e, 'admin2', 'admin2'); });
+  jadikanKetua(e, 'bos', 'lain');
+  jadikanKetua(e, 'bos', 'ketua');
   assert.strictEqual(e.lihat('lain').antrean, null);
   assert.ok(e.call('ajukanVerifikasi', 'pemilik', { jenis: 'bast' }).success);
   ['bos', 'lain', 'admin2', 'pemilik'].forEach(function (u) { assert.strictEqual(e.call('putuskanBast', u, { username: 'pemilik', keputusan: 'sesuai' }).success, false, u); });
@@ -39,7 +45,7 @@ test('hanya Super Admin menunjuk Ketua; hanya satu Ketua; hanya Ketua yang memve
 
 function siap() {
   const e = env();
-  e.call('setKetuaVerifikator', 'bos', { username: 'ketua' });
+  jadikanKetua(e, 'bos', 'ketua');
   e.call('ajukanVerifikasi', 'pemilik', { jenis: 'bast' }); e.call('putuskanBast', 'ketua', { username: 'pemilik', keputusan: 'sesuai' });
   return e;
 }

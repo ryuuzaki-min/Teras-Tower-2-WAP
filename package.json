@@ -1,11 +1,11 @@
 {
   "name": "teras-tower-2-app",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "description": "Aplikasi warga Teras WAP (Android, iPhone, PWA) dengan backend Google Apps Script",
   "scripts": {
     "build:web": "node tools/build-web.mjs",
-    "test": "node tools/test/backend.test.cjs && node tools/test/backend-v12.test.cjs && node tools/test/akses.test.cjs && node tools/test/berkas.test.cjs && node tools/test/pindah.test.cjs && node tools/test/remote.test.cjs",
+    "test": "node tools/test/backend.test.cjs && node tools/test/backend-v12.test.cjs && node tools/test/akses.test.cjs && node tools/test/berkas.test.cjs && node tools/test/pindah.test.cjs && node tools/test/pengurus.test.cjs && node tools/test/penjaga.test.cjs && node tools/test/remote.test.cjs",
     "assets": "capacitor-assets generate --android --iconBackgroundColor '#FFFFFF' --splashBackgroundColor '#F3FDFF' --splashBackgroundColorDark '#0B2A33'",
     "sync": "cap sync",
     "test:e2e": "npm run build:web && python3 -I tools/test/client_e2e.py www /tmp/tt2-shots",

@@ -109,6 +109,8 @@ function hashPin_(pin, salt) {
 
 const PIN_HASH_PREFIX = 'hmac256$';
 const LEGACY_PIN_HASH_PREFIX = 'sha256$';
+// v2.2: hash lama (tanpa kunci rahasia) yang dibungkus HMAC, menunggu pemiliknya masuk lagi.
+const WRAPPED_PIN_HASH_PREFIX = 'hmacsha$';
 const LOGIN_MAX_FAILURES = 5;
 const LOGIN_LOCK_SECONDS = 600;
 function makePinHash_(pin) { const salt = Utilities.getUuid(); return PIN_HASH_PREFIX + salt + '$' + hashPin_(pin, salt); }
@@ -122,7 +124,58 @@ function verifyStoredPin_(pin, stored) {
     const parts = value.split('$');
     return parts.length === 3 && legacyHashPin_(pin, parts[1]) === parts[2];
   }
-  return value === String(pin);
+  if (value.indexOf(WRAPPED_PIN_HASH_PREFIX) === 0) {
+    const parts = value.split('$');
+    return parts.length === 3 && hashPin_(legacyHashPin_(pin, parts[1]), parts[1]) === parts[2];
+  }
+  return value !== '' && value === String(pin);
+}
+// v2.2: PIN yang masih tersimpan apa adanya di spreadsheet diubah menjadi hash, tanpa mengubah PIN-nya.
+// Juga mengosongkan PIN pada baris milik akun teknis, kolom PIN ganda, dan arsip akun terhapus.
+// Aman diulang.
+function amankanPinTersimpan_(value) {
+  const text = String(value == null ? '' : value);
+  if (!text || text.indexOf(PIN_HASH_PREFIX) === 0 || text.indexOf(WRAPPED_PIN_HASH_PREFIX) === 0) return text;
+  if (text.indexOf(LEGACY_PIN_HASH_PREFIX) === 0) {
+    const parts = text.split('$');
+    return parts.length === 3 ? WRAPPED_PIN_HASH_PREFIX + parts[1] + '$' + hashPin_(parts[2], parts[1]) : text;
+  }
+  // Angka yang diketik di sheet kehilangan nol di depan: 12345 berarti PIN 012345.
+  const pin = /^\d{1,5}$/.test(text) ? ('000000' + text).slice(-6) : text;
+  const hash = makePinHash_(pin);
+  if (!verifyStoredPin_(pin, hash)) throw new Error('Pengamanan PIN gagal diperiksa.');
+  return hash;
+}
+function rapikanPinTersimpan_() {
+  // Di salinan spreadsheet kunci rahasianya berbeda; mengubah PIN di sana membuat semua PIN tidak cocok.
+  if (!PropertiesService.getScriptProperties().getProperty(PROP_SUPER_ADMIN_PIN_HASH)) return { diamankan: 0, dikosongkan: 0 };
+  getPinHashPepper_(); // dibuat lebih dulu bila belum ada, karena pembuatannya memakai kunci sendiri
+  return withScriptLock_(rapikanPinUnlocked_);
+}
+function rapikanPinUnlocked_() {
+  const report = { diamankan: 0, dikosongkan: 0 };
+  const sama = {}; // akun yang ada di WargaBaru dan Admins harus tetap memakai hash yang sama
+  [SHEET_WARGA, SHEET_ADMINS, SHEET_ACCOUNT_ARCHIVE].forEach(function (name) {
+    const sheet = getSheet_(name);
+    if (!sheet || sheet.getLastRow() < 2) return;
+    const values = sheet.getDataRange().getValues();
+    const headers = values[0].map(String), userCol = headers.indexOf('Username'), pinCol = headers.indexOf('PIN');
+    headers.forEach(function (header, col) {
+      if (header !== 'PIN') return;
+      for (let i = 1; i < values.length; i++) {
+        const old = String(values[i][col] == null ? '' : values[i][col]);
+        if (!old) continue;
+        const buang = name === SHEET_ACCOUNT_ARCHIVE || col !== pinCol || isReservedSuperAdminUsername_(values[i][userCol]);
+        const kunci = String(values[i][userCol] || '').trim().toLowerCase() + '|' + old;
+        const baru = buang ? '' : sama[kunci] || (sama[kunci] = amankanPinTersimpan_(old));
+        if (baru === old) continue;
+        sheet.getRange(i + 1, col + 1).setValue(baru);
+        report[buang ? 'dikosongkan' : 'diamankan']++;
+      }
+    });
+  });
+  if (report.diamankan || report.dikosongkan) writeAuditLog_('AMANKAN_PIN', 'sistem', '', report.diamankan + ' PIN diubah menjadi hash, ' + report.dikosongkan + ' sisa PIN dikosongkan');
+  return report;
 }
 function makeNumericPin_() {
   // Ambil 20 bit dari UUID dan tolak nilai di luar rentang 000000-999999
@@ -135,7 +188,15 @@ function makeNumericPin_() {
   }
   throw new Error('Generator PIN tidak dapat menghasilkan nilai aman.');
 }
-function upgradePlainPin_(sheetName, username, pin) { const sheet = getSheet_(sheetName); if (!sheet) return; const values = sheet.getDataRange().getValues(); const headers = values[0]; const uc = headers.indexOf('Username'); const pc = headers.indexOf('PIN'); if (uc < 0 || pc < 0) return; for (let i=1;i<values.length;i++) if (String(values[i][uc]||'').toLowerCase() === String(username).toLowerCase() && String(values[i][pc]||'').indexOf(PIN_HASH_PREFIX)!==0) { sheet.getRange(i+1,pc+1).setValue(makePinHash_(pin)); return; } }
+// Dipanggil setelah PIN terbukti benar: hash format lama diganti format terbaru di WargaBaru dan Admins sekaligus.
+function upgradePlainPin_(stored, username, pin) {
+  if (String(stored || '').indexOf(PIN_HASH_PREFIX) === 0) return;
+  try {
+    const hash = makePinHash_(pin); // di luar kunci: kunci rahasia PIN bisa dibuat di sini dan memakai kunci sendiri
+    withScriptLock_(function () { writeAccountPinHash_(username, hash); });
+  }
+  catch (err) { writeApplicationError_('upgradePlainPin_', err, username); }
+}
 // v24: PIN yang polanya mudah ditebak (111111, 123456, 121212, 123123, 112233) tidak boleh dipakai.
 const WEAK_PIN_MESSAGE = 'PIN ini mudah ditebak. Hindari angka berurutan atau berulang, seperti 123456 atau 112233.';
 function isWeakPin_(pin) {
@@ -458,30 +519,34 @@ function accessForClient_(session) {
   };
 }
 
+// Penolakan yang wajar (sesi habis, di luar hak, aplikasi sedang dipindah), bukan kerusakan server:
+// pesannya diteruskan apa adanya ke pengguna dan tidak dicatat di Log Sistem.
+function galatAkses_(message) { const err = new Error(message); err.akses = true; return err; }
+
 // permission: kunci ADMIN_PERMISSIONS yang wajib dimiliki bila pemanggilnya Admin.
 function requireSession_(token, roles, permission) {
   tolakBilaPindah_();
-  if (!token) throw new Error('Sesi tidak ditemukan. Silakan login kembali.');
+  if (!token) throw galatAkses_('Sesi tidak ditemukan. Silakan login kembali.');
   const raw = CacheService.getScriptCache().get('session:' + String(token));
   let session = raw ? JSON.parse(raw) : loadPersistentSession_(token);
   if (session && session.expiresAt && Number(session.expiresAt) < Date.now()) session = null;
-  if (!session) throw new Error('Sesi kedaluwarsa. Silakan login kembali.');
-  if (session.schemaVersion !== sessionSchemaFor_(session.role)) throw new Error('Sesi lama tidak lagi berlaku. Silakan login kembali.');
-  if (Number(session.authVersion || 0) !== getSessionVersion_(session.username)) throw new Error('Sesi telah dicabut. Silakan login kembali.');
+  if (!session) throw galatAkses_('Sesi kedaluwarsa. Silakan login kembali.');
+  if (session.schemaVersion !== sessionSchemaFor_(session.role)) throw galatAkses_('Sesi lama tidak lagi berlaku. Silakan login kembali.');
+  if (Number(session.authVersion || 0) !== getSessionVersion_(session.username)) throw galatAkses_('Sesi telah dicabut. Silakan login kembali.');
   const baseRole = session.role;
   session = Object.assign({}, session, { baseRole: baseRole, akunTeknis: baseRole === 'super_admin', akses: null });
   if (baseRole === 'super_admin') {
-    if (!isSuperAdmin_(session.username)) throw new Error('Hak Admin sudah dicabut. Silakan login kembali.');
+    if (!isSuperAdmin_(session.username)) throw galatAkses_('Hak Admin sudah dicabut. Silakan login kembali.');
     session.role = accountRole_(session.username);
   } else if (baseRole === 'admin') {
     session.akses = adminAccessOf_(session.username);
-    if (!session.akses) throw new Error('Hak Admin sudah dicabut. Silakan login kembali.');
+    if (!session.akses) throw galatAkses_('Hak Admin sudah dicabut. Silakan login kembali.');
     if (session.akses.super) session.role = 'super_admin';
   }
   // Daftar peran "teknis" juga menerima akun teknis yang masih berhak penuh.
   const allowed = !roles || roles.indexOf(session.role) >= 0 || (session.akunTeknis && roles.indexOf('teknis') >= 0);
-  if (!allowed) throw new Error('Anda tidak memiliki akses.');
-  if (permission && session.role === 'admin' && !can_(session, permission)) throw new Error('Bagian ini di luar bidang yang diberikan kepada Anda.');
+  if (!allowed) throw galatAkses_('Anda tidak memiliki akses.');
+  if (permission && session.role === 'admin' && !can_(session, permission)) throw galatAkses_('Bagian ini di luar bidang yang diberikan kepada Anda.');
   return session;
 }
 
@@ -676,7 +741,7 @@ function getManagementLog(sessionToken, category) {
     agenda: ['SUBMIT_AGENDA_PROPOSAL', 'APPROVE_AGENDA_PROPOSAL', 'REJECT_AGENDA_PROPOSAL', 'CREATE_TOWER_AGENDA', 'UPDATE_TOWER_AGENDA', 'ARCHIVE_TOWER_AGENDA', 'RESTORE_TOWER_AGENDA'],
     nomorPenting: ['UPDATE_NOMOR_PENTING'],
     nomorDarurat: ['UPDATE_NOMOR_DARURAT'],
-    admin: ['ADD_ADMIN', 'REMOVE_ADMIN', 'UPDATE_ADMIN_ACCESS', 'UPDATE_ADMIN_PROFILE', 'UPDATE_SUPER_ADMIN_PROFILE'],
+    admin: ['ADD_ADMIN', 'REMOVE_ADMIN', 'UPDATE_ADMIN_ACCESS', 'UPDATE_ADMIN_PROFILE', 'UPDATE_SUPER_ADMIN_PROFILE', 'SIMPAN_PENGURUS', 'HAPUS_PENGURUS', 'SET_KETUA_VERIFIKATOR'],
     aplikasi: ['UPDATE_THEME', 'UPDATE_BANNERS', 'UPDATE_APP_FEEDBACK', 'KIRIM_PENGUMUMAN', 'RILIS_APK'],
     faq: ['ADD_FAQ', 'UPDATE_FAQ', 'DELETE_FAQ', 'MOVE_FAQ'],
     // v18: kategori yang sebelumnya tidak tampil di tab mana pun.
@@ -685,7 +750,7 @@ function getManagementLog(sessionToken, category) {
       'ADD_JELAJAH_TYPE', 'UPDATE_JELAJAH_TYPE', 'SET_TOWER_LOCATION', 'FILL_JELAJAH_COORDINATES', 'HIDE_JELAJAH_RECOMMENDATION', 'RESTORE_JELAJAH_RECOMMENDATION'],
     papan: ['PUBLISH_ASPIRASI', 'UNPUBLISH_ASPIRASI', 'SUBMIT_APRESIASI', 'DELETE_APRESIASI'],
     akun: ['REGISTER', 'CLEANUP_HAPUS_AKUN', 'CLEANUP_UJI', 'DELETE_OWN_ACCOUNT', 'DELETE_OWN_ACCOUNT_FAILED'],
-    logSystem: ['LOGIN_FAILED', 'MARK_ERROR_LOG_SEEN', 'PANGGILAN_DITOLAK', 'LAPORAN_RILIS_DITOLAK', 'PERBAIKI_ID_ASPIRASI', 'RETENSI_DATA', 'PENGINGAT_AGENDA']
+    logSystem: ['LOGIN_FAILED', 'MARK_ERROR_LOG_SEEN', 'PANGGILAN_DITOLAK', 'LAPORAN_RILIS_DITOLAK', 'PERBAIKI_ID_ASPIRASI', 'RETENSI_DATA', 'PENGINGAT_AGENDA', 'AMANKAN_PIN']
   };
   // Kategori yang hanya untuk Super Admin (berisi aktivitas pihak lain/sistem).
   const superOnly = { admin: true, aplikasi: true, akun: true, logSystem: true };
@@ -726,7 +791,7 @@ function writeApplicationError_(area, err, actor) {
     }
     const raw = err && err.message ? err.message : String(err || 'Unknown error');
     const message = raw.replace(/sessionToken[^,\s]*/gi, 'sessionToken=[redacted]').replace(/pin\s*[:=]\s*\d+/gi, 'PIN=[redacted]').substring(0, 500);
-    sheet.appendRow([new Date(), String(area || 'unknown'), String(actor || '').substring(0, 100), message]);
+    sheet.appendRow([new Date(), sheetText_(area || 'unknown'), sheetText_(String(actor || '').substring(0, 100)), sheetText_(message)]);
   } catch (logErr) {
     console.error('Error log gagal: ' + logErr.message);
   }
@@ -901,7 +966,9 @@ function include(filename) {
 // ===================================================================
 const TT2_API_NAMES = [
   // v2.1: verifikasi hunian dan berkas kegiatan
-  'getVerifikasiHunian', 'ajukanVerifikasi', 'putuskanBast', 'putuskanSerumah', 'setKetuaVerifikator',
+  'getVerifikasiHunian', 'ajukanVerifikasi', 'putuskanBast', 'putuskanSerumah',
+  // v2.2: anggota paguyuban
+  'getPengurus', 'simpanPengurus', 'hapusPengurus', 'abaikanResetPin',
   'getKegiatanBerkas', 'buatKegiatanBerkas', 'tutupKegiatanBerkas', 'unggahBerkas', 'hapusBerkasSaya', 'getPesertaBerkas', 'lihatBerkas',
   'cekPindahan',
   'getApresiasi', 'submitApresiasi', 'deleteApresiasi', 'toggleApresiasiDukungan',
@@ -1095,7 +1162,8 @@ function requestForgotPin(payload) {
       }
       const warga = getSheetData_(SHEET_WARGA).find(function (row) { return String(row.Username || '').toLowerCase() === username; });
       const admins = getSheetData_(SHEET_ADMINS).find(function (row) { return String(row.Username || '').toLowerCase() === username; });
-      const found = warga || admins;
+      // PIN akun teknis tidak tersimpan di spreadsheet, jadi permintaannya tidak akan pernah bisa diproses dari aplikasi.
+      const found = isReservedSuperAdminUsername_(username) ? null : warga || admins;
       const displayName = found ? (found.Nama || found.Keterangan || found.Username || username) : username;
       const rows = getSheetData_(SHEET_RESETREQUESTS);
       const duplicate = rows.some(function (row) { return String(row.Username || '').toLowerCase() === username && String(row.Status || '') === 'Menunggu'; });
@@ -1157,7 +1225,7 @@ function loginWithPin(payload) {
 
     if (adminMatch) {
       clearLoginFailures_(username);
-      upgradePlainPin_(SHEET_ADMINS, adminMatch.Username, pin);
+      upgradePlainPin_(adminMatch.PIN, adminMatch.Username, pin);
       return {
         success: true,
         user: createSessionUser_({
@@ -1188,7 +1256,7 @@ function loginWithPin(payload) {
       return { success: false, message: 'Username atau PIN salah.' };
     }
     clearLoginFailures_(username);
-    upgradePlainPin_(SHEET_WARGA, user.Username, pin);
+    upgradePlainPin_(user.PIN, user.Username, pin);
 
     return {
       success: true,
@@ -1221,6 +1289,7 @@ function updateProfile(payload) {
   try {
     return withScriptLock_(function () { return updateProfileUnlocked_(payload); });
   } catch (err) {
+    if (err.akses) return { success: false, message: err.message };
     writeApplicationError_('updateProfile', err, 'sistem');
     return { success: false, message: 'Server sedang sibuk. Coba lagi sebentar.' };
   }
@@ -2205,6 +2274,7 @@ function updateWargaByAdmin(payload) {
   try {
     return withScriptLock_(function () { return updateWargaByAdminUnlocked_(payload); });
   } catch (err) {
+    if (err.akses) return { success: false, message: err.message };
     writeApplicationError_('updateWargaByAdmin', err, 'sistem');
     return { success: false, message: 'Server sedang sibuk. Coba lagi sebentar.' };
   }
@@ -2252,6 +2322,7 @@ function updateWargaByAdminUnlocked_(payload) {
         if (lantaiCol >= 0) sheet.getRange(i + 1, lantaiCol + 1).setValue(normalizedFloorUnit.floor);
         if (unitCol >= 0) sheet.getRange(i + 1, unitCol + 1).setValue(normalizedFloorUnit.unit);
         writeAuditLog_('UPDATE_WARGA', payload.adminUsername, targetUsername, 'Verifikasi nama/status/tower/lantai/unit');
+        invalidateAdminNotificationCaches_();
         return { success: true };
       }
     }
@@ -2267,6 +2338,7 @@ function deleteWarga(payload) {
   try {
     return withScriptLock_(function () { return deleteWargaUnlocked_(payload); });
   } catch (err) {
+    if (err.akses) return { success: false, message: err.message };
     writeApplicationError_('deleteWarga', err, 'sistem');
     return { success: false, message: 'Server sedang sibuk. Coba lagi sebentar.' };
   }
@@ -2296,6 +2368,8 @@ function deleteWargaUnlocked_(payload) {
         hapusBerkasPengguna_(payload.username);
         bumpSessionVersion_(payload.username);
         removePushTokensForUser_(payload.username);
+        if (!isAdminUsername_(payload.username)) bersihkanJejakAkun_(payload.username);
+        invalidateAdminNotificationCaches_();
         writeAuditLog_('DELETE_WARGA', payload.adminUsername, payload.username, '');
       }
     }
@@ -2338,6 +2412,7 @@ function changeMyPin(payload) {
       } else if (!writeAccountPinHash_(username, newHash)) return { success: false, message: 'Akun tidak ditemukan.' };
       clearLoginFailures_(username);
       bumpSessionVersion_(username);
+      completePendingResetRequests_(username, username);
       writeAuditLog_('CHANGE_OWN_PIN', username, username, 'Sesi lama dicabut');
       return null;
     });
@@ -2357,6 +2432,7 @@ function resetPin(payload) {
   if (!isAdminUsername_(adminUsername)) return { success: false, message: 'Anda tidak memiliki akses.' };
   const username = String(payload && payload.username || '').trim();
   if (!username) return { success: false, message: 'Username tidak valid.' };
+  if (isReservedSuperAdminUsername_(username)) return { success: false, message: 'PIN akun teknis tidak bisa direset dari aplikasi. Gunakan Ganti PIN di Profil Saya.' };
   // v25: akun teknis hanya boleh memulihkan Super Admin Pengurus; Admin biasa hanya warga di lingkupnya.
   const targetAccess = adminAccessOf_(username);
   if (session.role === 'teknis' && !(targetAccess && targetAccess.super)) return { success: false, message: 'Akun teknis hanya bisa mereset PIN Super Admin Pengurus.' };
@@ -2393,23 +2469,65 @@ function resetPin(payload) {
 // ===================================================================
 // HELPER
 // ===================================================================
-function completePendingResetRequests_(username, processedBy) {
+const RESET_PIN_KEDALUWARSA_HARI = 30;
+// Menutup permintaan reset yang masih menunggu. statusUntuk(row) mengembalikan status akhirnya, atau '' bila dibiarkan.
+function tutupPermintaanReset_(statusUntuk, processedBy) {
   const sheet = getSheet_(SHEET_RESETREQUESTS);
-  if (!sheet) return;
+  if (!sheet || sheet.getLastRow() < 2) return 0;
   const values = sheet.getDataRange().getValues();
-  const headers = values[0] || [];
-  const usernameCol = headers.indexOf('Username');
-  const statusCol = headers.indexOf('Status');
-  const processedAtCol = headers.indexOf('ProcessedAt');
-  const processedByCol = headers.indexOf('ProcessedBy');
-  if (usernameCol < 0 || statusCol < 0) return;
+  const headers = values[0].map(String);
+  const usernameCol = headers.indexOf('Username'), statusCol = headers.indexOf('Status');
+  const processedAtCol = headers.indexOf('ProcessedAt'), processedByCol = headers.indexOf('ProcessedBy'), timeCol = headers.indexOf('Timestamp');
+  if (usernameCol < 0 || statusCol < 0) return 0;
+  let closed = 0;
   for (let i = 1; i < values.length; i++) {
-    if (String(values[i][usernameCol] || '').toLowerCase() === String(username || '').toLowerCase() && String(values[i][statusCol] || '') === 'Menunggu') {
-      sheet.getRange(i + 1, statusCol + 1).setValue('Selesai');
-      if (processedAtCol >= 0) sheet.getRange(i + 1, processedAtCol + 1).setValue(new Date());
-      if (processedByCol >= 0) sheet.getRange(i + 1, processedByCol + 1).setValue(processedBy || '');
-    }
+    if (String(values[i][statusCol] || '').trim() !== 'Menunggu') continue;
+    const status = statusUntuk({ username: String(values[i][usernameCol] || '').trim().toLowerCase(), waktu: notificationDate_(values[i][timeCol]) });
+    if (!status) continue;
+    sheet.getRange(i + 1, statusCol + 1).setValue(status);
+    if (processedAtCol >= 0) sheet.getRange(i + 1, processedAtCol + 1).setValue(new Date());
+    if (processedByCol >= 0) sheet.getRange(i + 1, processedByCol + 1).setValue(sheetText_(processedBy || ''));
+    closed++;
   }
+  if (closed) invalidateAdminNotificationCaches_();
+  return closed;
+}
+function completePendingResetRequests_(username, processedBy, status) {
+  const name = String(username || '').trim().toLowerCase();
+  return tutupPermintaanReset_(function (row) { return row.username === name ? status || 'Selesai' : ''; }, processedBy);
+}
+// Pemicu harian: permintaan milik akun yang sudah tidak ada, atau yang dibiarkan 30 hari, tidak boleh menggantung.
+function tutupResetUsang_() {
+  const known = {};
+  [SHEET_WARGA, SHEET_ADMINS].forEach(function (name) {
+    if (getSheet_(name)) getSheetData_(name).forEach(function (row) { known[String(row.Username || '').trim().toLowerCase()] = true; });
+  });
+  const limit = Date.now() - RESET_PIN_KEDALUWARSA_HARI * DAY_MS_;
+  return tutupPermintaanReset_(function (row) {
+    if (!known[row.username] || isReservedSuperAdminUsername_(row.username)) return 'Akun tidak ada';
+    return row.waktu && row.waktu < limit ? 'Kedaluwarsa' : '';
+  }, 'sistem');
+}
+// Warga yang sudah ingat PIN-nya tidak perlu direset; permintaannya cukup ditutup.
+function abaikanResetPin(payload) {
+  const session = requireSession_(payload && payload.sessionToken, ['admin', 'super_admin', 'teknis']);
+  const username = String(payload.username || '').trim();
+  const target = findWargaRow_(username);
+  if (!username || !canHandleReset_(session, username, !!target && wargaInScope_(session, target))) return { success: false, message: 'Permintaan ini di luar kewenangan Anda.' };
+  return withScriptLock_(function () {
+    if (!completePendingResetRequests_(username, session.username, 'Diabaikan')) return { success: false, message: 'Permintaan ini sudah ditutup.' };
+    writeAuditLog_('PROCESS_RESET_PIN', session.username, username, 'Permintaan ditutup tanpa mengganti PIN');
+    return { success: true, message: 'Permintaan ditutup. PIN tidak berubah.' };
+  });
+}
+// Dipanggil setiap kali akun hilang, lewat jalan mana pun, agar tidak ada sisa yang menunggu atau
+// menempel pada orang lain yang kelak memakai username yang sama.
+function bersihkanJejakAkun_(username) {
+  completePendingResetRequests_(username, 'sistem', 'Akun tidak ada');
+  scrubUserRows_('NotificationState', 'Username', username, null);
+  scrubUserRows_(SHEET_SESSIONS, 'Username', username, null);
+  scrubUserRows_(SHEET_PENGURUS, 'Username', username, { Username: '', Nomor_WhatsApp: '' });
+  CacheService.getScriptCache().remove('notif-warga:' + String(username || '').trim().toLowerCase());
 }
 
 function getSheet_(sheetName) {
@@ -2483,12 +2601,26 @@ function invalidateAdminNotificationCaches_() {
 // Siapa yang bisa menyelesaikan permintaan reset PIN ini: akun Super Admin oleh Super Admin/teknis,
 // akun Admin oleh Super Admin, warga oleh Admin bidang Data Warga di towernya.
 function canHandleReset_(session, username, residentVisible) {
+  if (isReservedSuperAdminUsername_(username)) return false;
   const access = adminAccessOf_(username);
   if (session.role === 'teknis') return !!access && access.super;
-  if (session.role === 'super_admin') return true;
+  // Akun yang sudah tidak ada tidak bisa direset, jadi tidak ditampilkan sebagai pekerjaan.
+  if (session.role === 'super_admin') return !!access || residentVisible === true;
   return !access && residentVisible === true;
 }
-function pendingWorkCacheKey_(username) { return 'pending-work-v2:' + notificationSummaryCacheKey_(username); }
+// Warga yang benar-benar tampil di Kelola Warga bagi pengurus ini. Baris lama milik akun teknis tidak ikut,
+// karena tidak bisa dibuka dari sana sehingga notifikasinya tidak akan pernah hilang.
+function wargaTerkelola_(session) {
+  if (!can_(session, 'warga')) return [];
+  const teknis = String(getSuperAdminConfig_().username || '').trim().toLowerCase();
+  return getSheetData_(SHEET_WARGA).filter(function (row) {
+    const name = String(row.Username || '').trim().toLowerCase();
+    return name && name !== teknis && wargaInScope_(session, row);
+  });
+}
+// Profil yang belum dilengkapi bukan data janggal: warganya diingatkan sendiri dan akunnya dibersihkan otomatis.
+function dataHunianJanggal_(row) { return isProfileCompleteValue_(row.ProfileComplete) && !!getFloorUnitAnomaly8O_(row).reason; }
+function pendingWorkCacheKey_(username) { return 'pending-work-v3:' + notificationSummaryCacheKey_(username); }
 function getPendingWork(sessionToken) {
   const session = requireSession_(sessionToken, ['admin', 'super_admin', 'teknis']);
   const cache = CacheService.getScriptCache();
@@ -2551,6 +2683,10 @@ function getPendingWork(sessionToken) {
       });
     }
 
+    const dataWarga = wargaTerkelola_(session).filter(dataHunianJanggal_).map(function (row) {
+      return { username: String(row.Username), nama: String(row.Nama || ''), alasan: getFloorUnitAnomaly8O_(row).reason, ageDays: null, rank: 0 };
+    });
+
     const feedback = [];
     if (session.role === 'super_admin' || session.role === 'teknis') {
       const feedbackSheet = getSheet_(SHEET_APPFEEDBACK);
@@ -2565,7 +2701,7 @@ function getPendingWork(sessionToken) {
       if (!row.ID || String(row.Status || '') !== 'Menunggu Verifikasi') return;
       agendaUsulan.push({ id: String(row.ID), judul: String(row.Judul || ''), tanggal: agendaDateKey_(row.Tanggal), ageDays: ageDays(row.Timestamp), rank: 0 });
     });
-    const result = { aspirasi: pack(aspirasi), resetPin: pack(resetPin), feedback: pack(feedback), agendaUsulan: pack(agendaUsulan) };
+    const result = { aspirasi: pack(aspirasi), resetPin: pack(resetPin), dataWarga: pack(dataWarga), feedback: pack(feedback), agendaUsulan: pack(agendaUsulan) };
     cache.put(cacheKey, JSON.stringify(result), 30);
     return result;
   } catch (err) {
@@ -2585,8 +2721,8 @@ function getNotificationSummary(sessionToken) {
     }
     const now = new Date().getTime();
     const result = { aspirasi: 0, kepuasan: 0, warga: 0, admin: 0, nomorPenting: 0, nomorDarurat: 0, resetPin: 0, anomaliWarga: 0, agendaUsulan: 0 };
-    const wargaRows = can_(session, 'warga') ? getSheetData_(SHEET_WARGA).filter(function (row) { return wargaInScope_(session, row); }) : [];
-    result.anomaliWarga = wargaRows.filter(function (row) { return !!getFloorUnitAnomaly8O_(row).reason; }).length;
+    const wargaRows = wargaTerkelola_(session);
+    result.anomaliWarga = wargaRows.filter(dataHunianJanggal_).length;
   const aspirasiSheet = can_(session, 'aspirasi') ? getSheet_(SHEET_DATA) : null;
   if (aspirasiSheet) {
     const aspirasiRows = getSheetData_(SHEET_DATA).filter(function (row) { return aspirasiInScope_(session, row); });
@@ -2657,7 +2793,7 @@ function getNotificationSummary(sessionToken) {
     CacheService.getScriptCache().put(notificationSummaryCacheKey_(username), JSON.stringify(result), 30);
     return result;
   } catch (err) {
-    writeApplicationError_('getNotificationSummary', err, actor);
+    if (!err.akses) writeApplicationError_('getNotificationSummary', err, actor);
     throw err;
   }
 }
@@ -2742,7 +2878,8 @@ function getSheetData_(sheetName) {
     .filter(function (row) { return row.some(function (cell) { return cell !== ''; }); })
     .map(function (row) {
       const obj = {};
-      headers.forEach(function (header, i) { obj[header] = row[i]; });
+      // Judul kolom ganda: kolom PERTAMA yang berlaku, sama dengan kolom yang ditulis aplikasi (indexOf).
+      headers.forEach(function (header, i) { if (!Object.prototype.hasOwnProperty.call(obj, header)) obj[header] = row[i]; });
       return obj;
     });
 }
@@ -3524,6 +3661,7 @@ function submitAppFeedback(payload) {
   try {
     return withScriptLock_(function () { return submitAppFeedbackUnlocked_(payload); });
   } catch (err) {
+    if (err.akses) return { success: false, message: err.message };
     writeApplicationError_('submitAppFeedback', err, 'sistem');
     return { success: false, message: 'Server sedang sibuk. Coba lagi sebentar.' };
   }
@@ -3568,6 +3706,7 @@ function markAppFeedbackSeen(sessionToken) {
   try {
     return withScriptLock_(function () { return markAppFeedbackSeenUnlocked_(sessionToken); });
   } catch (err) {
+    if (err.akses) return { success: false, message: err.message };
     writeApplicationError_('markAppFeedbackSeen', err, 'sistem');
     return { success: false, message: 'Server sedang sibuk. Coba lagi sebentar.' };
   }
@@ -4408,10 +4547,11 @@ function runAccountCleanup_(options) {
     const archive = getAccountArchiveSheet_(values[0]);
     // Hapus dari baris paling bawah agar nomor baris di atasnya tidak bergeser.
     toDelete.sort(function (a, b) { return b.rowNumber - a.rowNumber; }).forEach(function (item) {
-      archive.appendRow([new Date(now), 'Profil tidak dilengkapi dalam ' + ACCOUNT_CLEANUP_DAYS + ' hari'].concat(item.row.map(sheetTextKeep_)));
+      archive.appendRow([new Date(now), 'Profil tidak dilengkapi dalam ' + ACCOUNT_CLEANUP_DAYS + ' hari'].concat(item.row.map(function (cell, col) { return headers[col] === 'PIN' ? '' : sheetTextKeep_(cell); })));
       sheet.deleteRow(item.rowNumber);
       bumpSessionVersion_(item.username);
       removePushTokensForUser_(item.username);
+      bersihkanJejakAkun_(item.username);
       writeAuditLog_('CLEANUP_HAPUS_AKUN', 'sistem', item.username, 'Profil tidak dilengkapi dalam ' + ACCOUNT_CLEANUP_DAYS + ' hari');
       report.deleted.push(item.username);
     });
@@ -4555,8 +4695,7 @@ function deleteMyAccount(payload) {
       report.apresiasi = scrubUserRows_(SHEET_APRESIASI, 'Username', username, { Username: '' });
       report.dukunganApresiasi = scrubUserRows_(SHEET_APRESIASI_DUKUNGAN, 'Username', username, null);
       report.resetPin = scrubUserRows_(SHEET_RESETREQUESTS, 'Username', username, null);
-      report.statusBaca = scrubUserRows_('NotificationState', 'Username', username, null);
-      report.sesi = scrubUserRows_(SHEET_SESSIONS, 'Username', username, null);
+      bersihkanJejakAkun_(username);
       report.tokenNotifikasi = removePushTokensForUser_(username);
       report.berkasKegiatan = hapusBerkasPengguna_(username);
 
@@ -4614,7 +4753,8 @@ function checkAdminAccounts_() {
     if (names.indexOf(name) !== index) findings.push(name + ': tercatat dua kali di sheet Admins');
     else if (residents[name] !== undefined && residents[name] !== String(row.PIN || '')) findings.push(name + ': PIN di WargaBaru berbeda dari Admins. Jika akun ini dikenal, reset PIN-nya dari Kelola Warga');
   });
-  if (superName && (residents[superName] !== undefined || names.indexOf(superName) >= 0)) findings.push(superName + ': username Super Admin dipakai akun lain');
+  // Baris lama tanpa PIN tidak bisa dipakai masuk, jadi tidak perlu dilaporkan.
+  if (superName && (residents[superName] || admins.some(function (row) { return nameOf(row) === superName && String(row.PIN || ''); }))) findings.push(superName + ': username Super Admin dipakai akun lain');
   let known = null;
   try { known = JSON.parse(props.getProperty('ADMIN_NAMES_KNOWN') || 'null'); } catch (ignore) {}
   const added = Array.isArray(known) ? names.filter(function (name, index) { return known.indexOf(name) < 0 && names.indexOf(name) === index; }) : [];
@@ -4670,6 +4810,8 @@ function jalankanPembersihanAkunHarian(e) {
     try { report.jelajahTitik = withScriptLock_(function () { return fillJelajahCoordinates_(25); }); } catch (err) { writeApplicationError_('fillJelajahCoordinates_', err, 'sistem'); }
     try { report.logNotifikasiDipangkas = withScriptLock_(pruneNotificationLog_); } catch (err) { writeApplicationError_('pruneNotificationLog_', err, 'sistem'); }
     try { report.idAspirasi = withScriptLock_(repairAspirasiIds_); } catch (err) { writeApplicationError_('repairAspirasiIds_', err, 'sistem'); }
+    try { report.pin = rapikanPinTersimpan_(); } catch (err) { writeApplicationError_('rapikanPinTersimpan_', err, 'sistem'); }
+    try { report.resetPinDitutup = withScriptLock_(tutupResetUsang_); } catch (err) { writeApplicationError_('tutupResetUsang_', err, 'sistem'); }
     try { report.towerLama = withScriptLock_(fillLegacyTower_); } catch (err) { writeApplicationError_('fillLegacyTower_', err, 'sistem'); }
     try { report.berkasKedaluwarsa = hapusBerkasKedaluwarsa_(); } catch (err) { writeApplicationError_('hapusBerkasKedaluwarsa_', err, 'sistem'); }
     try { report.akunAdmin = checkAdminAccounts_(); } catch (err) { writeApplicationError_('checkAdminAccounts_', err, 'sistem'); }
@@ -6482,19 +6624,152 @@ function putuskanSerumah(payload) {
   });
 }
 
-function setKetuaVerifikator(payload) {
+// ===================================================================
+// v2.2: ANGGOTA PAGUYUBAN
+// Satu daftar untuk semua pengurus. Tingkat menjelaskan jabatannya; hak mengelola aplikasi
+// dicentang terpisah dan disimpan di sheet Admins, jadi jabatan saja tidak pernah membuka data warga.
+// Satu pengecualian: akun Ketua Paguyuban otomatis menjadi satu-satunya verifikator BAST.
+// ===================================================================
+const SHEET_PENGURUS = 'Pengurus';
+const PENGURUS_HEADERS = ['ID', 'Nama', 'Tingkat', 'Tower', 'Tim', 'Nomor_WhatsApp', 'Username', 'DiubahOleh', 'Diubah'];
+const TINGKAT_KETUA = 'Ketua Paguyuban', TINGKAT_KOORDINATOR = 'Koordinator Tower', TINGKAT_KETUA_TIM = 'Ketua Tim', TINGKAT_ANGGOTA = 'Anggota Tim';
+const TINGKAT_PENGURUS = [TINGKAT_KETUA, TINGKAT_KOORDINATOR, TINGKAT_KETUA_TIM, TINGKAT_ANGGOTA];
+
+function pengurusRows_() { return getSheet_(SHEET_PENGURUS) ? getSheetData_(SHEET_PENGURUS).filter(function (row) { return row.ID; }) : []; }
+function getPengurus(sessionToken) {
+  const session = requireSession_(sessionToken, ['super_admin']);
+  const warga = wargaRows_(), nama = {};
+  warga.forEach(function (row) { nama[kecil_(row.Username)] = String(row.Nama || ''); });
+  const teknis = kecil_(getSuperAdminConfig_().username);
+  return {
+    success: true, tingkat: TINGKAT_PENGURUS, bidang: ADMIN_PERMISSIONS, kategori: (getRefData().Kategori || []).map(String), tower: Object.keys(TOWER_FLOORS),
+    data: pengurusRows_().map(function (row) {
+      const name = kecil_(row.Username), access = name ? adminAccessOf_(name) : null;
+      return {
+        id: String(row.ID), nama: String(row.Nama || ''), tingkat: String(row.Tingkat || ''), tower: normalizeTower_(row.Tower), tim: String(row.Tim || ''),
+        nomor: String(row.Nomor_WhatsApp || ''), username: String(row.Username || ''), sendiri: !!name && name === kecil_(session.username),
+        akun: !name ? '' : access ? (access.super ? 'super' : 'admin') : nama[name] !== undefined ? 'warga' : 'hilang',
+        akses: access && !access.super ? { hak: access.hak, kategori: access.kategori, tower: access.tower } : null
+      };
+    }),
+    akunWarga: warga.filter(function (row) { return row.Username && kecil_(row.Username) !== teknis; }).slice(0, 3000).map(function (row) { return { username: String(row.Username), nama: String(row.Nama || '') }; })
+  };
+}
+
+// Mencabut hak mengelola aplikasi. Mengembalikan penjelasan bila haknya sengaja dibiarkan.
+function cabutHakPengurus_(session, username) {
+  const access = username ? adminAccessOf_(username) : null;
+  if (!access || kecil_(username) === kecil_(session.username)) return '';
+  if (access.super) return ' Akun ' + username + ' masih Super Admin; cabut dari Kelola Admin bila perlu.';
+  if (!findWargaRow_(username)) return ' Akun ' + username + ' khusus Admin; cabut dari Kelola Admin bila perlu.';
+  const sheet = getSheet_(SHEET_ADMINS), rowNumber = findAdminRow_(sheet, username);
+  if (rowNumber < 0) return '';
+  sheet.deleteRow(rowNumber);
+  bumpSessionVersion_(username);
+  writeAuditLog_('DEACTIVATE_ADMIN', session.username, username, 'Dari Anggota Paguyuban');
+  return ' Hak ' + username + ' mengelola aplikasi dicabut.';
+}
+function beriHakPengurus_(session, username, keterangan, access) {
+  const before = adminAccessOf_(username);
+  if (before && (before.super || kecil_(username) === kecil_(session.username))) return '';
+  const sheet = getSheet_(SHEET_ADMINS);
+  if (!sheet) throw new Error('Sheet Admins belum tersedia.');
+  const rowNumber = findAdminRow_(sheet, username);
+  if (rowNumber > 0) {
+    ADMIN_ACCESS_COLUMNS.forEach(function (header) { sheet.getRange(rowNumber, ensureSheetColumn_(sheet, header)).setValue(sheetText_(access[header])); });
+    invalidateSmallSheetCache_(['admins']);
+    writeAuditLog_('UPDATE_ADMIN_ACCESS', session.username, username, accessSummary_(access));
+    return '';
+  }
+  const resident = findWargaRow_(username);
+  if (!resident || !resident.PIN) throw new Error('Akun warga ini belum punya PIN.');
+  appendAdminRow_(String(resident.Username), resident.PIN, keterangan, access);
+  bumpSessionVersion_(username);
+  writeAuditLog_('ACTIVATE_ADMIN', session.username, username, accessSummary_(access));
+  return ' ' + username + ' perlu masuk lagi agar menu pengelolaan muncul.';
+}
+function selaraskanKetua_(session) {
+  const ketua = pengurusRows_().find(function (row) { return row.Tingkat === TINGKAT_KETUA; });
+  const name = ketua ? kecil_(ketua.Username) : '';
+  wargaRows_().forEach(function (row) {
+    const harus = !!name && kecil_(row.Username) === name;
+    if (harus === adalahKetua_(row)) return;
+    tulisWarga_(row.Username, { VerifikatorBAST: harus ? 'Ya' : '' });
+    writeAuditLog_('SET_KETUA_VERIFIKATOR', session.username, String(row.Username), harus ? 'Ditunjuk' : 'Dicabut');
+    notifySuperChange_(session.username, 'Verifikator BAST diganti', row.Username + (harus ? ' ditunjuk' : ' dicabut') + ' oleh ' + session.username + '.');
+  });
+}
+
+// payload.akses: tidak dikirim = biarkan; null = cabut; { hak, kategori, tower } = beri atau ubah.
+function simpanPengurus(payload) {
   const session = requireSession_(payload && payload.sessionToken, ['super_admin']);
-  const username = String(payload.username || '').trim();
+  try {
+    const nama = validateString_(payload.nama, 'Nama', 2, 120);
+    const tingkat = String(payload.tingkat || '');
+    if (TINGKAT_PENGURUS.indexOf(tingkat) < 0) throw new Error('Pilih tingkatnya.');
+    const tower = tingkat === TINGKAT_KETUA ? '' : normalizeTower_(payload.tower);
+    if (tingkat === TINGKAT_KOORDINATOR && !tower) throw new Error('Pilih tower yang dikoordinasi.');
+    const berTim = tingkat === TINGKAT_KETUA_TIM || tingkat === TINGKAT_ANGGOTA;
+    const tim = berTim ? validateString_(payload.tim, 'Nama tim', 2, 60) : '';
+    const nomorInput = String(payload.nomor || '').trim(), nomor = normalizeWhatsAppNumber_(nomorInput);
+    if (nomorInput && !nomor) throw new Error('Nomor WhatsApp tidak terbaca. Contoh: 081234567890.');
+    const usernameInput = String(payload.username || '').trim();
+    const akses = payload.akses && typeof payload.akses === 'object' ? payload.akses : null;
+    if (akses && akses.super) throw new Error('Super Admin diangkat dari Kelola Admin.');
+    if (akses && !usernameInput) throw new Error('Hubungkan akunnya dulu sebelum memberi hak.');
+    const access = akses ? parseAccessInput_(akses) : null;
+    return withScriptLock_(function () {
+      const rows = pengurusRows_(), id = String(payload.id || '');
+      const lama = id ? rows.find(function (row) { return String(row.ID) === id; }) : null;
+      if (id && !lama) return { success: false, message: 'Data ini sudah dihapus. Muat ulang halaman.' };
+      const lain = rows.filter(function (row) { return row !== lama; });
+      let username = '';
+      if (usernameInput) {
+        if (isReservedSuperAdminUsername_(usernameInput)) return { success: false, message: 'Akun teknis tidak bisa dihubungkan. Pakai akun warganya.' };
+        const warga = findWargaRow_(usernameInput);
+        if (!warga && !adminAccessOf_(usernameInput)) return { success: false, message: 'Akun "' + usernameInput + '" tidak ditemukan. Minta ia mendaftar dulu, atau kosongkan.' };
+        if (!warga && tingkat === TINGKAT_KETUA) return { success: false, message: 'Ketua harus memakai akun warga agar bisa memverifikasi BAST.' };
+        username = warga ? String(warga.Username) : usernameInput.toLowerCase();
+        const dipakai = lain.find(function (row) { return kecil_(row.Username) === kecil_(username); });
+        if (dipakai) return { success: false, message: 'Akun ini sudah dihubungkan ke ' + dipakai.Nama + '.' };
+      }
+      const ketua = lain.find(function (row) { return row.Tingkat === TINGKAT_KETUA; });
+      if (tingkat === TINGKAT_KETUA && ketua) return { success: false, message: 'Ketua Paguyuban saat ini ' + ketua.Nama + '. Ubah tingkatnya dulu.' };
+
+      let sheet = getSheet_(SHEET_PENGURUS);
+      if (!sheet) { sheet = SpreadsheetApp.getActiveSpreadsheet().insertSheet(SHEET_PENGURUS); sheet.appendRow(PENGURUS_HEADERS); sheet.setFrozenRows(1); }
+      // Hak diurus lebih dulu: bila gagal, daftar tidak ikut berubah.
+      let catatan = '';
+      if (lama && lama.Username && kecil_(lama.Username) !== kecil_(username)) catatan += cabutHakPengurus_(session, String(lama.Username));
+      if (access) catatan += beriHakPengurus_(session, username, nama + ', ' + tingkat, access);
+      else if (payload.akses === null && username) catatan += cabutHakPengurus_(session, username);
+      const record = { ID: lama ? id : 'P' + Utilities.getUuid().substring(0, 8), Nama: sheetText_(nama), Tingkat: tingkat, Tower: tower ? 'Tower ' + tower : '', Tim: sheetText_(tim),
+        Nomor_WhatsApp: nomor, Username: sheetText_(username), DiubahOleh: sheetText_(session.username), Diubah: new Date() };
+      const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(String);
+      if (lama) {
+        const ids = sheet.getRange(1, headers.indexOf('ID') + 1, sheet.getLastRow(), 1).getValues();
+        const rowNumber = ids.findIndex(function (cell, i) { return i > 0 && String(cell[0]) === id; }) + 1;
+        headers.forEach(function (header, col) { if (Object.prototype.hasOwnProperty.call(record, header)) sheet.getRange(rowNumber, col + 1).setValue(record[header]); });
+      } else sheet.appendRow(headers.map(function (header) { return Object.prototype.hasOwnProperty.call(record, header) ? record[header] : ''; }));
+      selaraskanKetua_(session);
+      invalidateAdminNotificationCaches_();
+      writeAuditLog_('SIMPAN_PENGURUS', session.username, username || nama, [tingkat, record.Tower, tim].filter(Boolean).join(' · '));
+      return { success: true, message: nama + ' tersimpan.' + catatan };
+    });
+  } catch (err) { return { success: false, message: err.message }; }
+}
+function hapusPengurus(payload) {
+  const session = requireSession_(payload && payload.sessionToken, ['super_admin']);
+  const id = String(payload.id || '');
   return withScriptLock_(function () {
-    const rows = wargaRows_();
-    const target = cariWarga_(rows, username);
-    if (!target) return { success: false, message: 'Username tidak ditemukan. Ketua harus punya akun warga dulu.' };
-    if (isSuperAdmin_(String(target.Username))) return { success: false, message: 'Akun teknis tidak bisa dijadikan Ketua.' };
-    rows.filter(adalahKetua_).forEach(function (row) { tulisWarga_(row.Username, { VerifikatorBAST: '' }); });
-    tulisWarga_(target.Username, { VerifikatorBAST: 'Ya' });
-    writeAuditLog_('SET_KETUA_VERIFIKATOR', session.username, target.Username, '');
-    notifySuperChange_(session.username, 'Verifikator BAST diganti', target.Username + ' ditunjuk oleh ' + session.username + '.');
-    return { success: true, message: String(target.Nama || target.Username) + ' sekarang memegang verifikasi BAST.' };
+    const row = pengurusRows_().find(function (item) { return String(item.ID) === id; });
+    if (!id || !row) return { success: false, message: 'Data ini sudah dihapus. Muat ulang halaman.' };
+    const catatan = cabutHakPengurus_(session, String(row.Username || ''));
+    scrubUserRows_(SHEET_PENGURUS, 'ID', id, null);
+    selaraskanKetua_(session);
+    invalidateAdminNotificationCaches_();
+    writeAuditLog_('HAPUS_PENGURUS', session.username, String(row.Username || row.Nama), String(row.Tingkat));
+    return { success: true, message: row.Nama + ' dihapus dari daftar.' + catatan };
   });
 }
 
@@ -6760,7 +7035,7 @@ const BEKU_MAKS_MS = 20 * 3600000;
 
 function propsScript_() { return PropertiesService.getScriptProperties(); }
 function statusPindah_() { return propsScript_().getProperty('PINDAH_STATUS') || ''; }
-function tolakBilaPindah_() { if (statusPindah_()) throw new Error(PESAN_BEKU); }
+function tolakBilaPindah_() { if (statusPindah_()) throw galatAkses_(PESAN_BEKU); }
 function halamanPindah_() {
   const url = statusPindah_() === 'pindah' ? propsScript_().getProperty('PINDAH_URL') : '';
   return HtmlService.createHtmlOutput('<meta name="viewport" content="width=device-width, initial-scale=1"><div style="font:16px/1.5 sans-serif;padding:32px">' +
@@ -6820,6 +7095,8 @@ function bandingkanSidik_(asal, hasil) {
 
 // Salinan penuh spreadsheet di folder pribadi, lalu dicocokkan isinya dengan yang asli.
 function cadangkanData_() {
+  if (!statusPindah_()) rapikanPinTersimpan_(); // supaya salinan tidak pernah memuat PIN yang bisa dibaca
+  SpreadsheetApp.flush();
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const folder = getManagedDriveFolder_(CADANGAN_FOLDER);
   const name = 'Cadangan Teras WAP ' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd HH.mm');
