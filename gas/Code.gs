@@ -6788,7 +6788,14 @@ function pastikanPemilik_(name) {
     writeAuditLog_('PANGGILAN_DITOLAK', 'anonim', name, 'Fungsi menu dipanggil dari luar spreadsheet');
     throw new Error('Jalankan dari menu Teras WAP di spreadsheet.');
   }
-  if (!milikSendiri_(berkasSpreadsheet_())) throw new Error('Hanya pemilik spreadsheet ini yang bisa menjalankannya. Pastikan Chrome memakai akun pemilik.');
+  // Izin Google bisa dicentang sebagian. Ini memunculkan lagi jendela izin bila ada yang belum diberikan.
+  if (ScriptApp.requireAllScopes) ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
+  const file = berkasSpreadsheet_();
+  if (milikSendiri_(file)) return;
+  let saya = '', pemilik = '', galat = '';
+  try { saya = Session.getEffectiveUser().getEmail(); } catch (err) { galat = err.message; }
+  try { pemilik = file.getOwner().getEmail(); } catch (err) { galat = galat || err.message; }
+  throw new Error('Hanya pemilik spreadsheet ini yang bisa menjalankannya. Akun terbaca: ' + (saya || '(kosong)') + '. Pemilik terbaca: ' + (pemilik || '(kosong)') + '.' + (galat ? ' Galat: ' + galat : ''));
 }
 function sidikSheet_(sheet) {
   const values = sheet.getDataRange().getValues();
