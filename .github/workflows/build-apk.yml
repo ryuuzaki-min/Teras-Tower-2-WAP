@@ -42,6 +42,8 @@ concurrency:
 env:
   # versionCode Android harus selalu naik. run_number GitHub selalu bertambah.
   TT2_BUILD_NUMBER: ${{ github.run_number }}
+  # Sidik jari sertifikat APK (bukan rahasia), diambil dari rilis v1.9.3.
+  TT2_CERT_SHA256: 2ef022d466e5a5d55af98e0600a4f523d55b5ce1f2cf1c5c4777121a2dd775ee
 
 jobs:
   android:
@@ -136,7 +138,11 @@ jobs:
           echo "APK_NAME=$NAME" >> "$GITHUB_ENV"
           cat "dist/$NAME.sha256"
           if [ "$TT2_SIGNED" = "1" ]; then
-            "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs "dist/$NAME" | head -5 || true
+            # Kunci harus sama dengan APK yang sudah terpasang. Bila berbeda, HP warga menolak pembaruan.
+            SIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+            CERT=$("$SIGNER" verify --print-certs "dist/$NAME" | grep -i "certificate SHA-256 digest" | head -1 | awk '{print $NF}')
+            echo "Sidik jari kunci: $CERT"
+            if [ "$CERT" != "$TT2_CERT_SHA256" ]; then echo "::error::Kunci tanda tangan berbeda dari rilis sebelumnya. Jangan dirilis."; exit 1; fi
           fi
 
       - uses: actions/upload-artifact@v4
@@ -150,11 +156,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          NOTES="APK Teras Tower 2 versi ${TT2_VERSION_NAME} (build ${TT2_BUILD_NUMBER}). Cocokkan SHA-256 dengan berkas .sha256."
+          NOTES="APK Teras WAP versi ${TT2_VERSION_NAME} (build ${TT2_BUILD_NUMBER}). Cocokkan SHA-256 dengan berkas .sha256."
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" dist/* --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dist/* --title "Teras Tower 2 ${GITHUB_REF_NAME}" --notes "$NOTES"
+            gh release create "$GITHUB_REF_NAME" dist/* --title "Teras WAP ${GITHUB_REF_NAME}" --notes "$NOTES"
           fi
 
       # v13: catat versi di SystemConfig & kirim notifikasi "versi baru" ke semua HP.

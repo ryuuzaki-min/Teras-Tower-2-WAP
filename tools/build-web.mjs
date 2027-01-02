@@ -66,7 +66,7 @@ html = replaceOnce(html, '<meta name="viewport" content="width=device-width, ini
     '  <meta name="description" content="Aplikasi warga Tower 1, 2, dan 3 Wisma Atlet Pademangan">',
     '  <meta name="apple-mobile-web-app-capable" content="yes">',
     '  <meta name="mobile-web-app-capable" content="yes">',
-    '  <meta name="apple-mobile-web-app-title" content="Teras T2">',
+    '  <meta name="apple-mobile-web-app-title" content="Teras WAP">',
     '  <meta name="apple-mobile-web-app-status-bar-style" content="default">',
     '  <link rel="manifest" href="manifest.webmanifest">',
     '  <link rel="icon" href="icons/icon-192.png">',
